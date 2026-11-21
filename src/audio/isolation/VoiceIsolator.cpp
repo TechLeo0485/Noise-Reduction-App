@@ -92,7 +92,13 @@ constexpr double kOnsetMaxCrest2 = 100.0;
 constexpr int kMaxConcealFrames = 2;
 constexpr int kQuietFramesForSwitch = 30;      // 0.3 s of quiet output: a pause in which a planned restart is unheard
 constexpr int kDeferRaiseFrames = 300;         // a larger chunk (falling behind) waits at most 3 s for a pause ...
-constexpr int kDeferStepDownFrames = 6000;     // ... going back to the smaller one (not urgent) up to 60 s           // a late chunk is concealed for up to 20 ms, then silence      // peak / RMS above 20 dB: a click, not the start of speech
+constexpr int kDeferStepDownFrames = 6000;     // ... going back to the smaller one (not urgent) up to 60 s
+constexpr int kDeferPreemptFrames = 1500;      // ... a precautionary raise (nothing late yet) up to 15 s
+// Measured on an i7-12700KF with every logical CPU busy: 24 ms chunks reach 74 % load (slowest 22 of 24 ms), 32 ms
+// chunks 61 %. A typical load above kPreemptLoad for kStrainedTicks seconds raises the chunk before chunks are late.
+constexpr double kPreemptLoad = 0.7;
+constexpr int kStrainedTicks = 3;
+constexpr double kStepDownLoad = 0.45;         // typical load above this is "busy": no step back down           // a late chunk is concealed for up to 20 ms, then silence      // peak / RMS above 20 dB: a click, not the start of speech
 constexpr int kGateOpen = static_cast<int>(voxlock::VoiceCheck::Gate::Open);
 constexpr int kGateOnSpeech = static_cast<int>(voxlock::VoiceCheck::Gate::OpenOnSpeech);
 
@@ -135,6 +141,9 @@ public:
         const float perHop = us / static_cast<float>(std::max(1, inner_->framesPerRun()));
         const float peak = metrics_.inferencePeakUsPerHop.load(std::memory_order_relaxed);
         metrics_.inferencePeakUsPerHop.store(std::max(perHop, peak * 0.997f), std::memory_order_relaxed);
+        // Typical load (time constant ~20 inferences, about half a second): what the computer manages right now.
+        const float avg = metrics_.inferenceAvgUsPerHop.load(std::memory_order_relaxed);
+        metrics_.inferenceAvgUsPerHop.store(avg <= 0.0f ? perHop : avg + 0.05f * (perHop - avg), std::memory_order_relaxed);
         return ok;
     }
 
@@ -1075,13 +1084,22 @@ void VoiceIsolator::monitor() {
                     " ms (instead of dropping audio)");
         }
     }
-    if (sample.underruns != lastUnderrunsSeen_) {
+    // Load = inference time / audio time. Typical (average) and recent peak, per 8 ms hop, of the running chunk size.
+    const double avgLoad = metrics_.inferenceAvgUsPerHop.load(std::memory_order_relaxed) / 1000.0 / kHopMs;
+    const double peakLoad = perHopMs / kHopMs;
+    // "Calm" = no late chunk and a light load. A busy stretch (a game) restarts the clock, so the step back down below
+    // only happens once the computer is really quiet again - not merely because nothing was late at the larger chunk.
+    if (sample.underruns != lastUnderrunsSeen_ || avgLoad > kStepDownLoad) {
         lastUnderrunsSeen_ = sample.underruns;
         lastLateTime_ = now;
     }
     if (switchPending) {
+        strainedTicks_ = 0;
         return;
     }
+    // Strained: close to the deadline (typical load above kPreemptLoad, or the slowest inferences reaching it) for a
+    // few seconds. Then act before anything is late - the change waits for a pause in the voice, so it is not heard.
+    strainedTicks_ = (avgLoad > kPreemptLoad || peakLoad > 1.0) && avgLoad > 0.0 ? strainedTicks_ + 1 : 0;
 #if defined(VOICESTUDIO_HAS_VOXLOCK)
     // Back to the calibrated chunk size after a calm stretch: a larger chunk chosen while the computer was busy (a
     // game, an update) would otherwise add its delay for the rest of the session. If it falls behind again, the
@@ -1110,9 +1128,15 @@ void VoiceIsolator::monitor() {
         logWarning("Voice isolation could not return to the smaller chunk: " + error);
     }
 #endif
-    if (sample.underruns - underrunsBefore < kUnderrunsToAdapt || k <= 0 || st.light) {
+    const bool behind = sample.underruns - underrunsBefore >= kUnderrunsToAdapt;
+    const bool strained = strainedTicks_ >= kStrainedTicks;
+    if ((!behind && !strained) || k <= 0 || st.light) {
         return;
     }
+    strainedTicks_ = 0;
+    const std::string why = behind ? "fell behind (" + std::to_string(sample.underruns - underrunsBefore) + " late chunks in 10 s)"
+                                   : "is close to its limit (load " + std::to_string(static_cast<int>(avgLoad * 100)) +
+                                         " %, peak " + std::to_string(static_cast<int>(peakLoad * 100)) + " %)";
 #if defined(VOICESTUDIO_HAS_VOXLOCK)
     // First more threads at the same chunk size - no extra delay. On an i7-12700KF 4 threads instead of 2 cut the
     // slowest inferences at 24 ms chunks from 24 to 16 ms.
@@ -1124,9 +1148,8 @@ void VoiceIsolator::monitor() {
         std::string error;
         if (auto model = createModel(selectedModel(), tensors_, options, error)) {
             swapInPlace(std::move(model)); // same chunk size: no restart, no gap
-            logWarning("Voice isolation fell behind (" + std::to_string(sample.underruns - underrunsBefore) +
-                       " late chunks in 10 s); now " + std::to_string(kMoreThreads) + " threads at " + std::to_string(k * 8) +
-                       " ms chunks");
+            logWarning("Voice isolation " + why + "; now " + std::to_string(kMoreThreads) + " threads at " +
+                       std::to_string(k * 8) + " ms chunks");
             {
                 std::lock_guard lock(statusMutex_);
                 status_.threads = kMoreThreads;
@@ -1151,7 +1174,7 @@ void VoiceIsolator::monitor() {
     if (larger == sizes.end()) {
         // No larger chunk fits (a very busy computer). The selected model keeps running - it is never swapped for a
         // weaker one automatically; the user is told why there may be gaps (logged at most once a minute).
-        if (now - lastBusyWarning_ >= std::chrono::minutes(1)) {
+        if (behind && now - lastBusyWarning_ >= std::chrono::minutes(1)) {
             lastBusyWarning_ = now;
             logWarning("Voice isolation: " + std::to_string(sample.underruns - underrunsBefore) + " late chunks in 10 s with " +
                        std::to_string(k * 8) + " ms chunks (inference up to " + std::to_string(static_cast<int>(inferenceMs)) +
@@ -1183,9 +1206,9 @@ void VoiceIsolator::monitor() {
         health_.clear();
         return;
     }
-    publish(std::move(model), next, kDeferRaiseFrames);
-    logWarning("Voice isolation fell behind (" + std::to_string(sample.underruns - underrunsBefore) +
-               " late chunks in 10 s); chunk size raised to " + std::to_string(next * 8) + " ms");
+    publish(std::move(model), next, behind ? kDeferRaiseFrames : kDeferPreemptFrames);
+    logWarning("Voice isolation " + why + "; chunk size raised to " + std::to_string(next * 8) + " ms" +
+               (behind ? std::string() : " before anything is late (at the next pause)"));
     {
         std::lock_guard lock(statusMutex_);
         status_.framesPerRun = next;
@@ -1532,7 +1555,8 @@ void VoiceIsolator::process(float* frame, bool enabled, IsolationFrameInfo& info
 void VoiceIsolator::workerMain() {
     setCurrentThreadName(L"VoiceIsolator worker");
     preferPerformanceCores();
-    ScopedMmcss mmcss(L"Pro Audio");
+    // Inference is sustained compute, not short audio I/O: see ComputePriority (MMCSS demoted it under load).
+    ScopedComputePriority priority;
     ScopedDenormalSuppression denormals; // the resamplers and the noise filter run on muted (zero) output too
     while (!workerQuit_.load(std::memory_order_acquire)) {
         WaitForSingleObject(wakeEvent_, 20);
@@ -1579,6 +1603,7 @@ void VoiceIsolator::workerReset() {
     down_.reset();
     up_.reset();
     metrics_.inferencePeakUsPerHop.store(0.0f, std::memory_order_relaxed); // measured afresh for this model / chunk size
+    metrics_.inferenceAvgUsPerHop.store(0.0f, std::memory_order_relaxed);
     // A fresh stream starts unmuted; the checker starts judging afresh, and older state resets are void.
     gateGain_ = 1.0f;
     gate_.store(kGateOpen, std::memory_order_release);
@@ -1608,6 +1633,7 @@ void VoiceIsolator::workerProcess() {
         if (hot && hot->framesPerRun() == stream_->framesPerRun()) {
             model_ = std::make_unique<TimedModel>(std::move(hot), metrics_);
             metrics_.inferencePeakUsPerHop.store(0.0f, std::memory_order_relaxed);
+            metrics_.inferenceAvgUsPerHop.store(0.0f, std::memory_order_relaxed);
         }
     }
     for (;;) {

@@ -32,6 +32,30 @@ private:
     void* handle_ = nullptr;
 };
 
+// How sustained compute threads (model inference: the isolation worker and ONNX Runtime's pool) are scheduled.
+//   Mmcss        - "Pro Audio" MMCSS task. Right for short audio I/O; for heavy compute it backfires: a thread that
+//                  uses more than MMCSS's share of a period is demoted below normal programs until the next one.
+//   TimeCritical - THREAD_PRIORITY_TIME_CRITICAL (15 inside HIGH_PRIORITY_CLASS): above every normal program,
+//                  never demoted. The default.
+//   Normal       - unchanged (tools, comparisons).
+enum class ComputePriority { Normal, Mmcss, TimeCritical };
+void setComputePriority(ComputePriority mode) noexcept;
+[[nodiscard]] ComputePriority computePriority() noexcept;
+
+// RAII: applies computePriority() to the current thread.
+class ScopedComputePriority {
+public:
+    ScopedComputePriority() noexcept;
+    ~ScopedComputePriority();
+    ScopedComputePriority(const ScopedComputePriority&) = delete;
+    ScopedComputePriority& operator=(const ScopedComputePriority&) = delete;
+
+private:
+    void* mmcss_ = nullptr;
+    int previousPriority_ = 0;
+    bool priorityChanged_ = false;
+};
+
 // Thin wrapper over QueryPerformanceCounter.
 class HighResClock {
 public:

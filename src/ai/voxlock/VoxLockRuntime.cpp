@@ -111,7 +111,7 @@ DWORD WINAPI ortThreadMain(LPVOID raw) {
     setCurrentThreadName(L"VoxLock inference");
     preferPerformanceCores();
     {
-        ScopedMmcss mmcss(L"Pro Audio");
+        ScopedComputePriority priority; // same scheduling as the isolation worker that drives this pool
         start->fn(start->param);
     }
     delete start;

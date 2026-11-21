@@ -22,8 +22,8 @@ constexpr std::size_t kFrame = VoiceIsolator::kFrameSize;
 // every delivered frame can be checked against the delayed microphone signal.
 class IdentityModel final : public voxlock::IChunkModel {
 public:
-    IdentityModel(int k, std::atomic<int>* failAfter, int sleepMs, int msPerHop = 0)
-        : k_(k), failAfter_(failAfter), sleepMs_(sleepMs), msPerHop_(msPerHop) {
+    IdentityModel(int k, std::atomic<int>* failAfter, int sleepMs, int msPerHop = 0, int fixedMs = 0)
+        : k_(k), failAfter_(failAfter), sleepMs_(sleepMs), msPerHop_(msPerHop), fixedMs_(fixedMs) {
         for (int i = 0; i < voxlock::kNfft; ++i) {
             const auto w = static_cast<float>(0.5 - 0.5 * std::cos(test::kTwoPi * i / voxlock::kNfft));
             window2_.push_back(w * w);
@@ -34,9 +34,9 @@ public:
         if (sleepMs_ > 0) {
             std::this_thread::sleep_for(std::chrono::milliseconds(sleepMs_));
         }
-        if (msPerHop_ > 0) {
+        if (msPerHop_ > 0 || fixedMs_ > 0) {
             // Cost that grows with the chunk, like a real CPU (spin: sleep is too coarse on Windows).
-            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(msPerHop_ * k_);
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(msPerHop_ * k_ + fixedMs_);
             while (std::chrono::steady_clock::now() < until) {
             }
         }
@@ -57,11 +57,17 @@ private:
     std::atomic<int>* failAfter_;
     int sleepMs_;
     int msPerHop_;
+    int fixedMs_;
     std::vector<float> window2_;
 };
 
 VoiceIsolator::ModelFactory identity(std::atomic<int>* failAfter = nullptr, int sleepMs = 0) {
     return [failAfter, sleepMs](int k) { return std::make_unique<IdentityModel>(k, failAfter, sleepMs); };
+}
+
+// A model whose every inference takes `ms`, whatever the chunk size: larger chunks are cheaper per second of audio.
+VoiceIsolator::ModelFactory fixedCost(int ms) {
+    return [ms](int k) { return std::make_unique<IdentityModel>(k, nullptr, 0, 0, ms); };
 }
 
 // A model whose inference takes msPerHop per 8 ms hop: larger chunks are no cheaper per second of audio.
@@ -360,6 +366,24 @@ TEST(VoiceIsolator, LateChunksAreConcealedBrieflyFromIsolatedAudioOnly) {
     EXPECT_GT(concealed, 0u) << "late chunks should be concealed instead of left silent";
     EXPECT_LE(longest, 2) << "concealment must fade to silence within 20 ms";
     EXPECT_EQ(isolator.metrics().concealedFrames.load(), concealed);
+}
+
+TEST(VoiceIsolator, RaisesTheChunkBeforeChunksAreLate) {
+    // 13 ms per inference: 81 % of 16 ms chunks - it keeps up, but with no room for anything else on the computer.
+    // The monitor moves to a larger chunk before chunks are late (at a pause, or after at most 15 s).
+    VoiceIsolator isolator;
+    isolator.initializeWithModel(fixedCost(13), 2);
+    std::vector<float> x = testSignal(48000 * 8);
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        if ((i / 48000) % 2 == 1 && (i % 48000) < 24000) {
+            x[i] = 0.0f; // half-second pauses in which the switch can happen unheard
+        }
+    }
+    const RunResult r = run(isolator, x, true, 10);
+    expectFailClosed(x, r);
+    const IsolationStatus st = isolator.status();
+    EXPECT_GE(st.framesPerRun, 3) << "a chunk at 81 % load should be raised before it falls behind";
+    EXPECT_GE(st.adaptations, 1);
 }
 
 TEST(VoiceIsolator, NeverSwitchesToLightIsolationByItself) {

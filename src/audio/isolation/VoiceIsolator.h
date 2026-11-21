@@ -202,6 +202,7 @@ public:
         std::atomic<float> latencyMs{0.0f};           // measured delay of the isolated voice (48 kHz in/out)
         std::atomic<float> lastInferenceUs{0.0f};
         std::atomic<float> inferencePeakUsPerHop{0.0f}; // recent peak inference time per 8 ms hop (decays)
+        std::atomic<float> inferenceAvgUsPerHop{0.0f};  // typical inference time per 8 ms hop (moving average)
         std::atomic<bool> delivering{false};
         SpscRingBuffer<float> inferenceUs{1024};     // per chunk.onnx call, drained by the UI
     };
@@ -276,6 +277,7 @@ private:
     int calibratedFramesPerRun_ = 0;                   // loader: the chunk size calibration chose (0: none / light)
     std::chrono::steady_clock::time_point lastLateTime_{}; // monitor: when the last late chunk was seen
     std::uint64_t lastUnderrunsSeen_ = 0;              // monitor
+    int strainedTicks_ = 0;                            // monitor: seconds in a row close to the deadline
 
     // Loader thread
     std::mutex loaderMutex_;

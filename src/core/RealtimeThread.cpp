@@ -8,6 +8,7 @@
 #include <xmmintrin.h>
 
 #include <algorithm>
+#include <atomic>
 #include <vector>
 
 namespace vs {
@@ -43,6 +44,46 @@ ScopedMmcss::ScopedMmcss(const wchar_t* taskName) noexcept {
 ScopedMmcss::~ScopedMmcss() {
     if (handle_ != nullptr) {
         AvRevertMmThreadCharacteristics(handle_);
+    }
+}
+
+namespace {
+std::atomic<int> g_computePriority{static_cast<int>(ComputePriority::TimeCritical)};
+} // namespace
+
+void setComputePriority(ComputePriority mode) noexcept {
+    g_computePriority.store(static_cast<int>(mode), std::memory_order_relaxed);
+}
+
+ComputePriority computePriority() noexcept {
+    return static_cast<ComputePriority>(g_computePriority.load(std::memory_order_relaxed));
+}
+
+ScopedComputePriority::ScopedComputePriority() noexcept {
+    switch (computePriority()) {
+    case ComputePriority::Mmcss: {
+        DWORD taskIndex = 0;
+        mmcss_ = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
+        if (mmcss_ != nullptr) {
+            AvSetMmThreadPriority(mmcss_, AVRT_PRIORITY_CRITICAL);
+        }
+        break;
+    }
+    case ComputePriority::TimeCritical:
+        previousPriority_ = GetThreadPriority(GetCurrentThread());
+        priorityChanged_ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) != FALSE;
+        break;
+    case ComputePriority::Normal:
+        break;
+    }
+}
+
+ScopedComputePriority::~ScopedComputePriority() {
+    if (mmcss_ != nullptr) {
+        AvRevertMmThreadCharacteristics(mmcss_);
+    }
+    if (priorityChanged_) {
+        SetThreadPriority(GetCurrentThread(), previousPriority_);
     }
 }
 

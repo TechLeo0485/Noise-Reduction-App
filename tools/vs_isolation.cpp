@@ -15,6 +15,8 @@
 //                     --set gateUseVad=0 --set gateThresholdDb=-36); repeatable
 //   --spin 0|1        ONNX Runtime intra-op thread spinning (offline mode; the app uses 0)
 //   --threads N       ONNX Runtime intra-op threads (offline mode; default 2)
+//   --gpu N           offline mode: run on GPU N with DirectML (DXGI adapter index) instead of the CPU
+//   --prio X          inference thread scheduling: critical (the app; real-time default), mmcss, normal (offline default)
 //   --inter N         offline mode: N > 1 runs independent graph branches in parallel on N threads
 //   --opt 0|1|2|99    offline mode: ONNX Runtime graph optimisation level (99 = all, the app's setting)
 //   --profile prefix  offline mode: write ONNX Runtime's per-node timing profile to <prefix>_<date>.json
@@ -147,7 +149,14 @@ int runSimilarity(const std::vector<float>& voice16k, const std::vector<float>& 
 }
 
 int runOffline(const std::vector<float>& voice16k, const std::vector<float>& input16k, const std::string& outPath, int k,
-               bool spin, int threads, const std::wstring& profile, int opt, int inter) {
+               bool spin, int threads, const std::wstring& profile, int opt, int inter, const std::string& prio, int gpu) {
+    // Scheduling as in the application (or not): --prio critical (default in the app), mmcss, normal.
+    if (prio != "normal") {
+        raiseProcessPriority();
+    }
+    setComputePriority(prio == "mmcss" ? ComputePriority::Mmcss : prio == "normal" ? ComputePriority::Normal
+                                                                                    : ComputePriority::TimeCritical);
+    ScopedComputePriority priority;
     std::string error;
     const std::filesystem::path dir = exeDirectory();
     auto runtime = voxlock::Runtime::create(dir, dir / L"models" / L"voxlock", error);
@@ -169,6 +178,10 @@ int runOffline(const std::vector<float>& voice16k, const std::vector<float>& inp
     options.profilePrefix = profile;
     options.optimizationLevel = opt;
     options.interOpThreads = inter;
+    options.dmlDevice = gpu;
+    if (gpu >= 0) {
+        options.threads = 1;
+    }
     const std::int64_t t0 = HighResClock::now();
     auto inner = runtime->createChunkModel(tensors, options, error);
     if (!inner) {
@@ -369,6 +382,8 @@ int main(int argc, char** argv) {
     std::wstring profile;
     int opt = 99;
     int inter = 1;
+    std::string prio; // offline default: normal; real-time default: critical (as in the application)
+    int gpu = -1;
     std::string processor = "auto";
     std::string model = "voxlock";
     for (int i = 1; i < argc; ++i) {
@@ -383,6 +398,8 @@ int main(int argc, char** argv) {
         else if (a == "--k") k = std::max(1, std::atoi(next().c_str()));
         else if (a == "--spin") spin = next() != "0";
         else if (a == "--threads") threads = std::max(1, std::atoi(next().c_str()));
+        else if (a == "--prio") prio = next();
+        else if (a == "--gpu") gpu = std::atoi(next().c_str());
         else if (a == "--inter") inter = std::max(1, std::atoi(next().c_str()));
         else if (a == "--opt") opt = std::atoi(next().c_str());
         else if (a == "--profile") profile = std::filesystem::path(next()).wstring();
@@ -409,5 +426,17 @@ int main(int argc, char** argv) {
     if (similarity) {
         return runSimilarity(voice16k, input);
     }
-    return offline ? runOffline(voice16k, input, outPath, k, spin, threads, profile, opt, inter) : runRealtime(voice16k, input, outPath, isolatorOnly, overrides, processor, model);
+    if (offline) {
+        return runOffline(voice16k, input, outPath, k, spin, threads, profile, opt, inter, prio.empty() ? "normal" : prio, gpu);
+    }
+    // Real-time mode schedules like the application: high process priority, inference threads as chosen.
+    if (prio.empty()) {
+        prio = "critical";
+    }
+    if (prio != "normal") {
+        raiseProcessPriority();
+    }
+    setComputePriority(prio == "mmcss" ? ComputePriority::Mmcss : prio == "normal" ? ComputePriority::Normal
+                                                                                    : ComputePriority::TimeCritical);
+    return runRealtime(voice16k, input, outPath, isolatorOnly, overrides, processor, model);
 }
