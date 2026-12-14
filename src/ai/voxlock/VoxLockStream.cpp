@@ -71,6 +71,8 @@ void Stream::resetState() noexcept {
 }
 
 void Stream::reset() noexcept {
+    floorKnown_ = false;
+    floorDb_ = 0.0f;
     headCount_ = 0;
     started_ = false;
     bufferCount_ = 0;
@@ -113,6 +115,23 @@ int Stream::push(IChunkModel& model, const float* in, int count, float* out) noe
     return run(model, out);
 }
 
+bool Stream::holdInPause(const float* input, int count) noexcept {
+    if (!holdInPauses_) {
+        return false;
+    }
+    double e = 0.0;
+    for (int i = 0; i < count; ++i) {
+        e += static_cast<double>(input[i]) * input[i];
+    }
+    const auto db = static_cast<float>(10.0 * std::log10(e / count + 1e-12));
+    // Background level: follows the input down at once, and up by kPauseFloorRiseDbPerSecond (a louder room is
+    // learnt within seconds, speech is too short to raise it much).
+    const float rise = kPauseFloorRiseDbPerSecond * static_cast<float>(count) / kSampleRate;
+    floorDb_ = floorKnown_ ? std::min(db, floorDb_ + rise) : db;
+    floorKnown_ = true;
+    return db < floorDb_ + kPauseMarginDb;
+}
+
 int Stream::run(IChunkModel& model, float* out) noexcept {
     const int k = framesPerRun_;
     const int need = chunkInputSamples(k);
@@ -126,7 +145,9 @@ int Stream::run(IChunkModel& model, float* out) noexcept {
         if (!model.run(buffer_.data(), hIn, cIn, frames_.data(), hOut, cOut)) {
             return -1;
         }
-        state_ ^= 1;
+        if (!holdInPause(buffer_.data() + (need - done), done)) {
+            state_ ^= 1;
+        }
         if (noiseFilter_) {
             // Frame j analysed buffer_[j * kHop, j * kHop + kNfft).
             for (int j = 0; j < k; ++j) {

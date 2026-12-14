@@ -1617,6 +1617,7 @@ void VoiceIsolator::workerReset() {
             }
         }
         stream_->reset();
+        stream_->setHoldStateInPauses(holdInPauses_.load(std::memory_order_relaxed));
     }
     down_.reset();
     up_.reset();

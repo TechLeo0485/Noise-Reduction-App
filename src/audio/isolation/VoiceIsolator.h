@@ -147,6 +147,9 @@ public:
     // delay budget). Above it, the backlog is dropped at once instead of being trimmed slowly. Any thread.
     void setMaxLatencyMs(double ms) noexcept;
     [[nodiscard]] double maxLatencyMs() const noexcept;
+    // Keep the model following the user's voice through pauses (voxlock::Stream::setHoldStateInPauses()). On by
+    // default; tools turn it off to compare. Takes effect at the next stream restart. Any thread.
+    void setHoldStateInPauses(bool enabled) noexcept { holdInPauses_.store(enabled, std::memory_order_relaxed); }
     // Deletes the saved voice. While isolation is enabled the output is silent until a new voice is enrolled.
     void deleteEnrollment();
     // Folder of the saved voice (sample and full recording); empty before initialize().
@@ -300,6 +303,7 @@ private:
     bool pendingClear_ = false;
     std::atomic<std::uint32_t> modelGeneration_{0};
     std::atomic<bool> modelReady_{false}; // a model is (or is about to be) running
+    std::atomic<bool> holdInPauses_{true};
 
     // Worker thread
     std::thread worker_;

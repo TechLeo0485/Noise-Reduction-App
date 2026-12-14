@@ -74,6 +74,18 @@ call, weighted overlap-add with the squared Hann window and the -0.5 output gain
   5 ms; after 20 s without a late chunk the cushion shrinks by 5 ms again (down to 20 ms), so one bad
   moment does not cost delay for the rest of the call. Several late chunks within 10 s (a busy or
   throttled laptop) step up to the next chunk size that fits the budget; at the largest, light isolation.
+- **State held through pauses.** The reference stream feeds every chunk's LSTM state to the next,
+  pauses included. After a few seconds of only room noise the state no longer follows the user, and
+  the model has to find the voice again when someone speaks: the user's first syllables were removed.
+  The stream therefore keeps the state unchanged while a chunk's new input is less than 9 dB above
+  the background level (`Stream::setHoldStateInPauses()`; the level follows the input down at once and
+  up at 3 dB/s). The output of every chunk is still computed. A reset by the voice check still starts
+  from a zero state. Measured with the user's own recording, 14 phrases each after 2 s of room tone,
+  the user's settings, real time: speech missing in the first 300 ms of a phrase worst 190 ms -> 60 ms,
+  phrases with 30 ms or more missing 3 -> 2, no phrase start muted outright (before: two started
+  -95 dB and -125 dB down). The model alone (offline): worst 290 ms -> 70 ms. Another voice (TTS,
+  -6 dB, taking turns with the user) passed the same with and without it. `vs_isolation --hold 0`
+  turns it off to compare.
 - **Delay limit.** The isolated voice is never further behind than the engine's limit for it (what
   the 300 ms budget leaves, see below; 50..250 ms). Backlog above it is dropped at once (with a fade),
   and the cushion never grows past it.

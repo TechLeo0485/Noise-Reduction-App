@@ -25,6 +25,8 @@
 //
 //   vs_isolation --similarity --enroll me.wav --in other.wav
 //       Voice check: similarity of each 1.5 s piece of `other.wav` to the voice in `me.wav` (CAM++).
+//   --hold 0|1        keep the model's state through pauses (see voxlock::Stream::setHoldStateInPauses());
+//                     default: on in the real-time run (as in the app), off offline (as in the reference)
 //   --model X         real-time run: isolation model (IsolationModels.h): voxlock (default) or light
 //   --processor X     real-time run: where isolation runs - auto (measure CPU and GPUs, default), cpu, or a GPU id
 //                     ("gpu:10de-1c82-0"; printed at the start)
@@ -148,6 +150,8 @@ int runSimilarity(const std::vector<float>& voice16k, const std::vector<float>& 
     return 0;
 }
 
+int gHold = -1; // --hold 0|1; -1: the mode's default (real-time: on, like the app; offline: off, like the reference)
+
 int runOffline(const std::vector<float>& voice16k, const std::vector<float>& input16k, const std::string& outPath, int k,
                bool spin, int threads, const std::wstring& profile, int opt, int inter, const std::string& prio, int gpu) {
     // Scheduling as in the application (or not): --prio critical (default in the app), mmcss, normal.
@@ -194,6 +198,7 @@ int runOffline(const std::vector<float>& voice16k, const std::vector<float>& inp
     voxlock::Stream stream(k, 160);
     std::vector<float> out;
     std::vector<float> block(static_cast<std::size_t>(stream.maxOutputSamples()));
+    stream.setHoldStateInPauses(gHold == 1);
     std::vector<float> padded = input16k;
     padded.resize(input16k.size() + 2048, 0.0f); // run past the end so every input sample has output
     for (std::size_t i = 0; i + 160 <= padded.size(); i += 160) {
@@ -254,6 +259,7 @@ int runRealtime(const std::vector<float>& voice16k, const std::vector<float>& in
     }
     isolator.setProcessors(processors, processor);
     isolator.setModel(model);
+    isolator.setHoldStateInPauses(gHold != 0);
 
     const std::int64_t t0 = HighResClock::now();
     isolator.initialize(dir, dir / L"models" / L"voxlock", {});
@@ -395,6 +401,7 @@ int main(int argc, char** argv) {
         else if (a == "--offline") offline = true;
         else if (a == "--similarity") similarity = true;
         else if (a == "--isolator-only") isolatorOnly = true;
+        else if (a == "--hold") gHold = next() != "0";
         else if (a == "--k") k = std::max(1, std::atoi(next().c_str()));
         else if (a == "--spin") spin = next() != "0";
         else if (a == "--threads") threads = std::max(1, std::atoi(next().c_str()));

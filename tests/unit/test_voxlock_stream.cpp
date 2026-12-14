@@ -151,6 +151,47 @@ TEST(VoxLockStream, CarriesLstmStateAcrossCalls) {
     EXPECT_EQ(model.stateSeen.front(), 0.0f); // reset starts from a zero state
 }
 
+TEST(VoxLockStream, HoldsLstmStateInPauses) {
+    // Background (-50 dBFS noise), then speech (a loud tone), then background again, then speech: with the hold, the
+    // state only moves on while someone speaks, and the audio itself is untouched.
+    std::vector<float> x = test::whiteNoise(16000 * 4, 0.003f);
+    const auto speak = [&](std::size_t from, std::size_t to) {
+        for (std::size_t i = from; i < to; ++i) {
+            x[i] += 0.3f * static_cast<float>(std::sin(test::kTwoPi * 300.0 * static_cast<double>(i) / 16000.0));
+        }
+    };
+    speak(16000, 24000);
+    speak(48000, 56000);
+    for (const bool hold : {false, true}) {
+        IdentityModel model(2);
+        Stream stream(2, 160);
+        stream.setHoldStateInPauses(hold);
+        std::vector<float> out;
+        std::vector<float> buffer(static_cast<std::size_t>(stream.maxOutputSamples()));
+        for (std::size_t i = 0; i + 160 <= x.size(); i += 160) {
+            const int n = stream.push(model, x.data() + i, 160, buffer.data());
+            out.insert(out.end(), buffer.begin(), buffer.begin() + n);
+        }
+        // One call per 256 samples (K = 2 hops); the state seen by the calls in each part of the input.
+        const auto stateAt = [&](std::size_t sample) { return model.stateSeen.at(sample / 256); };
+        const float speech1 = stateAt(24000 + 1024) - stateAt(16000);    // the state moved on during the speech ...
+        const float pause = stateAt(48000) - stateAt(24000 + 1024);      // ... and during the pause only without the hold
+        const float speech2 = stateAt(56000 + 1024) - stateAt(48000);
+        EXPECT_GT(speech1, 25.0f) << hold;
+        EXPECT_GT(speech2, 25.0f) << hold;
+        if (hold) {
+            EXPECT_LE(pause, 2.0f);
+        } else {
+            EXPECT_GT(pause, 80.0f);
+        }
+        // The output is the input either way (sample-aligned).
+        ASSERT_GT(out.size(), 60000u);
+        for (std::size_t i = 600; i < 60000; ++i) {
+            ASSERT_NEAR(out[i], x[i], 1e-4f) << i << " hold " << hold;
+        }
+    }
+}
+
 TEST(VoxLockStream, ReportsModelFailure) {
     IdentityModel model(2);
     model.failNow = true;
