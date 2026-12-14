@@ -68,6 +68,10 @@ endif()
 #                        pinned to a Hugging Face revision and verified by SHA-256.
 #   CAM++ (3D-Speaker)   - Apache-2.0. Speaker verification for the voice check (speech_campplus_sv_en_voxceleb_16k,
 #                        ONNX export from the sherpa-onnx "speaker-recongition-models" release), verified by SHA-256.
+#                        A release asset can be replaced: sherpa-onnx re-exported it (PyTorch 2.4.1 -> 2.14.1) with
+#                        identical weights and every AveragePool set to count_include_pad=0 - exactly the change
+#                        VoxLockRuntime.cpp makes at load time, so both files give bit-identical embeddings
+#                        (checked with ONNX Runtime). Both hashes are accepted.
 #
 # All are fetched at configure time only. The application never downloads anything at runtime.
 # Offline builds: set ONNXRUNTIME_ROOT / DIRECTML_ROOT (extracted packages) and VOXLOCK_MODEL_DIR (the three .onnx files).
@@ -142,37 +146,44 @@ if(VOICESTUDIO_WITH_VOXLOCK)
     set(_voxlock_files
         "enroll.onnx|86645cba23f207def0b31a6e74a615d3b7a813b4fdf957c53b3af2905ba2ffd3|${_voxlock_hf}"
         "chunk_int8_full.onnx|7b57c1bfd5acd5b33768a9dff09d9af487d45374b3ba0b991e541ff121eaa337|${_voxlock_hf}"
-        "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx|357a834f702b80161e5b981182c038e18553c1f2ca752ed6cec2052365d4129b|${_campplus_url}")
+        "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx|98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5,357a834f702b80161e5b981182c038e18553c1f2ca752ed6cec2052365d4129b|${_campplus_url}")
     set(VOICESTUDIO_VOXLOCK_DIR "${CMAKE_BINARY_DIR}/_deps/voxlock-models")
     file(MAKE_DIRECTORY "${VOICESTUDIO_VOXLOCK_DIR}")
     set(VOICESTUDIO_VOXLOCK_FILES "")
     foreach(_entry IN LISTS _voxlock_files)
         string(REPLACE "|" ";" _parts "${_entry}")
         list(GET _parts 0 _name)
-        list(GET _parts 1 _sha)
+        list(GET _parts 1 _shas)
         list(GET _parts 2 _url)
+        string(REPLACE "," ";" _shas "${_shas}") # accepted SHA-256s; the first is what the download serves today
         set(_dest "${VOICESTUDIO_VOXLOCK_DIR}/${_name}")
         set(_have FALSE)
         if(EXISTS "${_dest}")
             file(SHA256 "${_dest}" _actual)
-            if(_actual STREQUAL _sha)
+            if(_actual IN_LIST _shas)
                 set(_have TRUE)
             endif()
         endif()
         if(NOT _have AND VOXLOCK_MODEL_DIR AND EXISTS "${VOXLOCK_MODEL_DIR}/${_name}")
             file(COPY_FILE "${VOXLOCK_MODEL_DIR}/${_name}" "${_dest}")
             file(SHA256 "${_dest}" _actual)
-            if(NOT _actual STREQUAL _sha)
+            if(NOT _actual IN_LIST _shas)
                 file(REMOVE "${_dest}")
-                message(FATAL_ERROR "${VOXLOCK_MODEL_DIR}/${_name} does not match the pinned model (SHA-256 ${_sha})")
+                message(FATAL_ERROR "${VOXLOCK_MODEL_DIR}/${_name} does not match the pinned model (SHA-256 ${_shas})")
             endif()
             set(_have TRUE)
         endif()
         if(NOT _have)
             message(STATUS "Downloading ${_name} ...")
-            file(DOWNLOAD "${_url}/${_name}" "${_dest}"
-                 EXPECTED_HASH SHA256=${_sha} INACTIVITY_TIMEOUT 60 STATUS _status)
+            file(DOWNLOAD "${_url}/${_name}" "${_dest}" INACTIVITY_TIMEOUT 60 STATUS _status)
             list(GET _status 0 _code)
+            if(_code EQUAL 0)
+                file(SHA256 "${_dest}" _actual)
+                if(NOT _actual IN_LIST _shas)
+                    set(_code 1)
+                    set(_status "1;HASH mismatch: expected one of ${_shas}, got ${_actual}")
+                endif()
+            endif()
             if(NOT _code EQUAL 0)
                 file(REMOVE "${_dest}")
                 message(FATAL_ERROR "Downloading ${_name} failed: ${_status}. Set VOXLOCK_MODEL_DIR to "
