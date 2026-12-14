@@ -17,11 +17,13 @@ Physical microphone
         strict voice isolation (optional): frame → SPSC ring → isolation worker thread
             [48 → 16 kHz, VoxLock INT8 Full chunk.onnx (ONNX Runtime CPU), 16 → 48 kHz]
             → SPSC ring → frame (isolated voice or silence; see below)
+        ── stage "Noise removal" (NoiseRemovalEnabled) ──
         noise suppression: Off | DSP-only | RNNoise    (one-frame crossfade on change)
         noise gate / downward expander, held open by RNNoise VAD
         voice stabilizer (distance): slow speech leveler to −24 dBFS RMS (−10..+12 dB) and a 200 Hz low shelf
             (−8..+4 dB) that undoes changes in the low/mid balance against the speaker's own ~2 min average
             (proximity effect when leaning in, thin voice further away); adapts only during speech, zero latency
+        ── stage "Voice effects" (EffectsEnabled) ──
         EQ → compressor → voice character   (user-configurable order; voice character =
             formant-preserving pitch (Signalsmith Stretch, 35 ms blocks) → 90 Hz high-pass → anti-boom
             low shelf at 150 Hz (−1 dB per semitone lower, −0.5 dB per semitone of body, max −7 dB) → presence peak)
@@ -143,7 +145,8 @@ resamplers, noise suppressor, voice character (35 ms), jitter target plus its 60
 render buffer and 25 ms for the virtual microphone — and gives strict isolation what is left
 (`VoiceIsolator::setMaxLatencyMs`). Settings that would break the budget are clamped: jitter target and
 backlog limit ≤ 60 ms, Safe-mode buffer ≤ 100 ms. VoiceStudio's driver skips back to 20 ms whenever its
-reader falls more than 50 ms behind. Setup → Delay shows the measured total and its parts.
+reader falls more than 50 ms behind. Setup → Performance shows the measured total and the share of each stage
+(input, isolation, noise removal, voice effects, buffers); a bypassed stage contributes 0 ms.
 
 ## Buffering and the overflow/underflow policy
 
@@ -172,6 +175,42 @@ signals 10 ms apart for 10 ms. That is inaudible in practice and avoids the hard
 would otherwise click. Enabling/disabling the compressor is ramped inside the effect. The voice character keeps the
 dry signal until its shifter has valid output (~35 ms after a start), then crossfades over one
 frame; turning it off crossfades back. Gain, volume and mute changes are ramped per frame.
+
+## Stage switches and bypass
+
+The Voice page's stages map onto the chain like this (the order above is the verified order of
+`VoiceProcessingChain::process()`):
+
+| UI stage | Processors | Stage switch | Feature switches |
+|---|---|---|---|
+| Input | input gain, high-pass, click remover | always runs | `HighPassEnabled`, `ClickRemovalEnabled` |
+| Voice isolation | `VoiceIsolator` | `IsolationEnabled` | model choice |
+| Noise removal | suppressor, gate | `NoiseRemovalEnabled` | `SuppressionEnabled`, `GateEnabled` |
+| Stabilizer | `VoiceStabilizer` | `StabilizerEnabled` | - |
+| Voice effects | EQ, compressor, voice character | `EffectsEnabled` | `EqEnabled`, `CompressorEnabled`, `PitchEnabled` |
+| Output | voice volume, mute, limiter, guards | always runs | `LimiterEnabled` (the hard clip always runs) |
+
+A processor runs when its stage **and** its feature switch are on (`suppressorActive()`, `gateActive()`,
+`equalizerActive()`, `compressorActive()`, `voiceCharacterActive()` in `Parameters.h`). Turning either off never
+changes the other or any setting below it.
+
+What "off" means per processor - all of it pre-allocated, nothing allocated or logged on the audio thread:
+
+| Processor | Switching | When off |
+|---|---|---|
+| Suppressor | one-frame crossfade between engines (existing) | Off engine: no RNNoise / DSP call; RNNoise re-primes on return |
+| High-pass | one-block crossfade from a pre-allocated dry copy | no filtering; filters reset before the next fade-in |
+| Click remover | one-block crossfade; on return from idle it first primes its 8 ms look-ahead on the dry signal | **idle**: the analysis stops entirely; restarts from a clean state |
+| Equalizer | one-block crossfade from a pre-allocated dry copy | no band runs; filters reset before the next fade-in |
+| Gate, compressor, stabilizer | ramped in the effect | gain stays at unity; only the level detectors keep running (a few µs per frame) so switching on neither pumps nor clips the first word |
+| Voice character | crossfade once the shifter has valid output (existing) | the shifter is not called |
+| Limiter | - | releases any reduction still in progress at its release rate (no jump), then does nothing; the hard clip stays |
+| Voice isolation | 2 ms fade-out in the switching frame (existing) | the worker sleeps (250 ms waits), no inference; health monitoring stops so stale load data cannot trigger a model rebuild; sessions stay loaded for a quick return |
+
+After every frame the chain records which processors actually ran in `FrameDiagnostics::activeStages`
+(`ChainStage` bits) and the delay each part added (`suppressorLatencySamples`, `pitchLatencySamples`,
+`clickLatencySamples`). The UI's stage states and the per-stage delay come from these, so a stage that is switched
+on but not running (an all-flat equalizer, isolation still loading) is shown as such.
 
 ## Fallback order
 

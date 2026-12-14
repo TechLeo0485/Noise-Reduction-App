@@ -76,7 +76,17 @@ void applyPreset(const Preset& preset, EngineParameters& params);
 [[nodiscard]] std::map<std::string, float> capturePresetValues(const EngineParameters& params);
 void applyPresetValues(const std::map<std::string, float>& values, EngineParameters& params);
 
-enum class PerformanceMode : int { UltraLowLatency = 0, Balanced = 1, MaximumNoiseReduction = 2, Custom = 3 };
+// Performance profiles decide how much work VoiceStudio does (buffers, which stages run, which noise engine), never
+// how the voice sounds: that is the voice preset (Preset), the voice character (VoiceLook) and the stage settings.
+// A profile only sets the switches and engine choices listed in its values; every other setting is untouched.
+enum class PerformanceMode : int {
+    Minimal = 0,         // routing only: every optional stage off
+    LowResource = 1,     // DSP noise removal, no voice effects
+    Balanced = 2,        // RNNoise, stabilizer and voice effects (default)
+    MaximumQuality = 3,  // like Balanced with a larger safety buffer
+    UltraLowLatency = 4, // smallest device buffers; no added-delay extras (click remover)
+    Custom = 5,          // the user's own combination (set automatically when a profile setting is changed)
+};
 
 struct PerformanceProfile {
     PerformanceMode mode;
@@ -86,9 +96,19 @@ struct PerformanceProfile {
     BufferMode bufferMode;
     double outputTargetMs;
     ParamValues values;
+    // The profile is meant to run without voice isolation. Isolation is a privacy setting, so it is never switched
+    // off silently: the UI asks first (EngineController::setPerformanceMode()).
+    bool disablesIsolation = false;
 };
 
 [[nodiscard]] const std::vector<PerformanceProfile>& performanceProfiles();
+// Also accepts the keys of earlier versions ("maximumNoiseReduction" is now "maximumQuality").
 [[nodiscard]] const PerformanceProfile* findPerformanceProfile(const std::string& key);
+// The current key for a stored one (earlier versions' keys are renamed; unknown keys become "custom").
+[[nodiscard]] std::string canonicalPerformanceKey(const std::string& key);
+// The current values match everything the profile sets (used to fall back to "custom" after a manual change).
+[[nodiscard]] bool profileMatches(const PerformanceProfile& profile, const EngineParameters& params);
+// Parameters any profile sets (a manual change of one of them makes the profile "custom").
+[[nodiscard]] bool isProfileControlled(ParamId id) noexcept;
 
 } // namespace vs

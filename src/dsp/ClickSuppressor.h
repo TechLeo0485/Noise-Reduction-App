@@ -29,9 +29,11 @@ namespace vs {
 // 1.5 kHz (2.9 % > 3 dB). Hence experimental and off by default; a trained model (the Lightweight filter is trained
 // with clicks, or a stronger noise suppressor) is the real answer.
 //
-// On, the output is delayed by kLatencySamples (8 ms); off, the input passes unchanged with no delay. The analysis
-// runs either way, and switching crossfades between the two over one process() call (like the chain's switch between
-// noise suppressors), so it never clicks or drops out. 48 kHz; any block size.
+// On, the output is delayed by kLatencySamples (8 ms); off, the input passes unchanged with no delay. Switching
+// crossfades between the two over one process() call (like the chain's switch between noise suppressors), so it never
+// clicks or drops out. Once off (the crossfade done), nothing runs at all: no filters, no analysis. Switched on again,
+// it starts from a clean state and primes itself for kLatencySamples while the dry input still plays, then crossfades
+// to the processed path - the delayed output is never the silence of an empty look-ahead. 48 kHz; any block size.
 class ClickSuppressor final : public IAudioProcessor {
 public:
     static constexpr int kBlock = 48;                  // 1 ms at 48 kHz
@@ -51,6 +53,8 @@ public:
     [[nodiscard]] std::size_t clicksDetected() const noexcept { return clicks_; }
     // Lowest high-band gain applied in the last processed call (dB, 0 = untouched).
     [[nodiscard]] float lastReductionDb() const noexcept { return lastReductionDb_; }
+    // Its filters and analysis run (on, priming, or crossfading out). False once fully bypassed.
+    [[nodiscard]] bool processing() const noexcept { return !idle_; }
 
 private:
     static constexpr int kRing = kLookaheadBlocks + 3; // blocks of history kept for the delayed output
@@ -63,6 +67,9 @@ private:
 
     bool enabled_ = true;
     bool delayedOutput_ = true; // what the output currently is: the processed (delayed) path or the dry input
+    bool idle_ = false;         // fully bypassed: analysis stopped (restarts clean when switched on)
+    int warmup_ = 0;            // samples still to prime after a restart before the delayed path is valid
+    bool fresh_ = true;         // nothing processed since reset(): the first block takes the switch as it is then
     std::vector<float> dry_;
     Biquad low1_;
     Biquad low2_;

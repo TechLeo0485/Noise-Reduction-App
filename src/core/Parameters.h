@@ -64,6 +64,17 @@ enum class ParamId : std::uint16_t {
     // Click remover (see ClickSuppressor): mouse clicks, keys and taps between words. Experimental, off by default.
     ClickRemovalEnabled,
 
+    // Equalizer on/off (the five bands keep their values while it is off).
+    EqEnabled,
+
+    // Stage switches. Each bypasses a whole processing stage while keeping every setting inside it, so a stage can be
+    // switched off to save CPU and back on exactly as it was. The feature switches inside still apply when it is on:
+    //   NoiseRemovalEnabled - noise suppressor (SuppressionEnabled) and noise gate (GateEnabled)
+    //   EffectsEnabled      - equalizer (EqEnabled), compressor (CompressorEnabled), voice character (PitchEnabled)
+    // Stabilizer (StabilizerEnabled) and voice isolation (IsolationEnabled) are single-feature stages.
+    NoiseRemovalEnabled,
+    EffectsEnabled,
+
     Count
 };
 
@@ -95,6 +106,15 @@ struct ParamSpec {
 enum class EffectSlot : std::uint8_t { Equalizer = 0, Compressor = 1, Pitch = 2, Count = 3 };
 inline constexpr std::size_t kEffectSlotCount = static_cast<std::size_t>(EffectSlot::Count);
 using EffectOrder = std::array<EffectSlot, kEffectSlotCount>;
+
+// Whether a feature actually runs: its own switch and, for features inside a switchable stage, the stage switch.
+// Processors and the UI use these so "on" always means the same thing everywhere.
+class EngineParameters;
+[[nodiscard]] bool suppressorActive(const EngineParameters& params) noexcept;  // RNNoise / DSP suppressor
+[[nodiscard]] bool gateActive(const EngineParameters& params) noexcept;
+[[nodiscard]] bool equalizerActive(const EngineParameters& params) noexcept;
+[[nodiscard]] bool compressorActive(const EngineParameters& params) noexcept;
+[[nodiscard]] bool voiceCharacterActive(const EngineParameters& params) noexcept;
 
 [[nodiscard]] EffectOrder defaultEffectOrder() noexcept;
 [[nodiscard]] bool isValidEffectOrder(const EffectOrder& order) noexcept;

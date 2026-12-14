@@ -61,7 +61,7 @@ void VoiceProcessingChain::reset() noexcept {
 
 SuppressorKind VoiceProcessingChain::resolveTarget(const EngineParameters& params, bool& unavailable) const noexcept {
     unavailable = false;
-    if (!params.getBool(ParamId::SuppressionEnabled)) {
+    if (!suppressorActive(params)) { // its own switch, or the whole noise-removal stage, is off
         return SuppressorKind::Off;
     }
     auto requested = static_cast<SuppressorKind>(params.getInt(ParamId::SuppressionMode));
@@ -222,9 +222,29 @@ void VoiceProcessingChain::process(float* frame, const EngineParameters& params,
 
     diag.outputPeak = peakAbs(frame, n);
     diag.outputRms = rms(frame, n);
-    diag.algorithmicLatencySamples =
-        suppressorLatency(currentSuppressor_) + pitch_.latencySamples() + diag.isolationLatencySamples +
-        clickSuppressor_.latencySamples();
+    diag.suppressorLatencySamples = suppressorLatency(currentSuppressor_);
+    diag.pitchLatencySamples = pitch_.latencySamples();
+    diag.clickLatencySamples = clickSuppressor_.latencySamples();
+    diag.algorithmicLatencySamples = diag.suppressorLatencySamples + diag.pitchLatencySamples +
+                                     diag.isolationLatencySamples + diag.clickLatencySamples;
+
+    std::uint32_t stages = 0;
+    const auto mark = [&stages](bool ran, std::uint32_t bit) {
+        if (ran) {
+            stages |= bit;
+        }
+    };
+    mark(highPass_.processing(), ChainStage::HighPass);
+    mark(clickSuppressor_.processing(), ChainStage::ClickRemoval);
+    mark(isolation.delivering, ChainStage::Isolation);
+    mark(currentSuppressor_ != SuppressorKind::Off || primed_, ChainStage::Suppressor);
+    mark(gate_.processing(), ChainStage::Gate);
+    mark(stabilizer_.processing(), ChainStage::Stabilizer);
+    mark(equalizer_.processing(), ChainStage::Equalizer);
+    mark(compressor_.processing(), ChainStage::Compressor);
+    mark(pitch_.processing(), ChainStage::Pitch);
+    mark(limiter_.processing(), ChainStage::Limiter);
+    diag.activeStages = stages;
 }
 
 } // namespace vs

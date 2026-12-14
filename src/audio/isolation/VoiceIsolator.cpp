@@ -1032,6 +1032,17 @@ void VoiceIsolator::monitor() {
         health_.clear();
         return;
     }
+    // Isolation switched off (or the engine stopped) since the last tick: no inference runs, and the load figures
+    // are what they were when it last ran. Adapting to them would build new ONNX sessions in the background for
+    // nothing (and could leave a larger chunk - more delay - for when it is switched on again). Wait for real data.
+    const std::uint64_t frames = enabledFrames_.load(std::memory_order_relaxed);
+    const bool running = frames != monitorSeenFrames_;
+    monitorSeenFrames_ = frames;
+    if (!running) {
+        health_.clear();
+        strainedTicks_ = 0;
+        return;
+    }
     const auto now = std::chrono::steady_clock::now();
     const HealthSample sample{now, metrics_.underruns.load(std::memory_order_relaxed),
                               metrics_.modelFailures.load(std::memory_order_relaxed)};
@@ -1363,6 +1374,7 @@ void VoiceIsolator::process(float* frame, bool enabled, IsolationFrameInfo& info
         return;
     }
 
+    enabledFrames_.fetch_add(1, std::memory_order_relaxed);
     // From here on the frame leaves as isolated audio or silence - never as the microphone signal.
     const std::size_t dryFade = lastFrameDry_ ? kDryFadeSamples : 0; // click-free switch from the microphone
     lastFrameDry_ = false;
@@ -1558,8 +1570,14 @@ void VoiceIsolator::workerMain() {
     // Inference is sustained compute, not short audio I/O: see ComputePriority (MMCSS demoted it under load).
     ScopedComputePriority priority;
     ScopedDenormalSuppression denormals; // the resamplers and the noise filter run on muted (zero) output too
+    std::uint64_t seenFrames = enabledFrames_.load(std::memory_order_relaxed);
     while (!workerQuit_.load(std::memory_order_acquire)) {
-        WaitForSingleObject(wakeEvent_, 20);
+        // Every hand-over (audio pushed, restart, model swap) sets wakeEvent_; the timeout is only a safety net. While
+        // isolation is off nothing arrives, so the worker sleeps longer instead of waking 50 times a second.
+        const std::uint64_t frames = enabledFrames_.load(std::memory_order_relaxed);
+        const DWORD timeoutMs = frames != seenFrames ? 20 : 250;
+        seenFrames = frames;
+        WaitForSingleObject(wakeEvent_, timeoutMs);
         if (requestedEpoch_.load(std::memory_order_acquire) != ackedEpoch_.load(std::memory_order_relaxed)) {
             workerReset();
         }

@@ -15,7 +15,7 @@ ColumnLayout {
     readonly property var parts: [
         { label: "Microphone", ms: n(s.latencyCapturePeriodMs) + n(s.latencyFramingMs) + n(s.latencyProcessingMs), color: "#8C97FF" },
         { label: "Noise removal and voice", ms: Math.max(0, n(s.latencyAlgorithmicMs) - isolationMs), color: "#6E7CFF" },
-        { label: "Only my voice", ms: isolationMs, color: "#A77BFF" },
+        { label: "Voice isolation", ms: isolationMs, color: "#A77BFF" },
         { label: "Buffers", ms: n(s.latencyResamplerMs) + n(s.latencyJitterBufferMs) + n(s.latencyRenderQueueMs), color: "#4FA3F7" },
         { label: "Virtual microphone", ms: known ? 25 : 0, color: "#3DCB8C" }
     ]

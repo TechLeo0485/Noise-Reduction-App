@@ -3,18 +3,20 @@ import QtQuick.Layouts
 import VoiceStudio
 
 // Strict voice isolation: the on/off switch, its status and, under "Technical details", the measured
-// cost. The voice it uses is recorded in VoiceRecorderCard, shown below it on the Only my voice page.
+// cost. The voice it uses is recorded in VoiceRecorderCard, shown below it on the Voice > Voice isolation tab.
 Card {
     id: root
 
     readonly property var iso: backend.isolation
     readonly property bool on: backend.params.isolationEnabled === true
+    property bool showSwitch: true    // the Voice > Isolation tab has the switch in its stage header
 
     title: "Only send my voice"
     subtitle: "Removes other people's voices, even when they talk at the same time as you"
     icon: "\uE716"
 
     VsSwitch {
+        visible: root.showSwitch
         label: "Strict voice isolation"
         description: "Uses your recorded voice to keep you and remove everyone else. If isolation cannot run, "
                      + "your microphone is silenced instead - other voices are never passed through."

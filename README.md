@@ -23,9 +23,11 @@ cable as their microphone. Everything runs on your machine: no cloud, no account
 | DSP-only noise control, high-pass, noise gate/expander with VAD hold | Implemented |
 | 5-band EQ, compressor, zero-latency limiter, voice character (formant-preserving pitch, body, presence) | Implemented |
 | Presets (Interview, Natural Voice, Gaming, Streaming, NR Maximum, custom) | Implemented |
-| Performance modes (Ultra-Low Latency, Balanced, Maximum NR, Custom) | Implemented |
+| Performance profiles (Minimal, Low Resource, Balanced, Maximum Quality, Ultra-Low Latency, Custom), separate from voice presets; never switch isolation off without asking | Implemented |
+| Stage switches (isolation, noise removal, stabilizer, voice effects) and feature switches with true bypass: no CPU and no delay while off, click-free crossfades, settings kept | Implemented |
+| UI: Home dashboard, Voice page with one tab per stage in chain order (live stage status), Setup tabs (Devices, Performance, General, Shortcuts, Updates, Diagnostics), collapsible sidebar | Implemented |
 | CPU / GPU detection (CPUID, DXGI) | Implemented |
-| Live metrics: P50/P95/P99 timings, dropouts, drift, latency breakdown, CPU, memory | Implemented |
+| Live metrics: P50/P95/P99 timings, dropouts, drift, per-stage latency, CPU, GPU (Windows GPU counters), memory, health | Implemented |
 | Virtual cable test and loopback latency measurement | Implemented |
 | ONNX Runtime 1.24.4 with DirectML (CPU, or a GPU from NVIDIA, AMD or Intel) | Implemented for voice isolation; NPUs and an AI noise-suppression model are not in this build |
 | Runs in the notification area: closing the window keeps processing; optional start with Windows (`--minimized`) | Implemented |
@@ -33,6 +35,7 @@ cable as their microphone. Everything runs on your machine: no cloud, no account
 | Isolation model choice: Full isolation (VoxLock), Lightweight filter (VoiceFilter-Lite design), Voice check only; one recording for all models | Implemented; the Lightweight filter needs a model trained with `tools/voicefilter` (none published) |
 | Click remover for mouse clicks and keys between words | Experimental, off by default |
 | Voice changer: 8 voices, Pitch / Thickness / Presence, saved custom voices, next-voice and effects on/off shortcuts | Implemented |
+| Global shortcuts: show/hide, mute, next voice, voice character on/off, processing on/off; conflict detection, restore defaults | Implemented |
 | VoiceStudio Virtual Microphone (own kernel driver, based on SysVAD; see [driver/README.md](driver/README.md)) | Implemented; needs the WDK and a signed package to ship, otherwise setup offers VB-CABLE |
 
 ## Requirements
@@ -89,10 +92,10 @@ Outputs land in `build/<preset>/bin/`.
 
 ## Running
 
-1. Install VB-CABLE (see the *Audio Devices* screen or [docs/troubleshooting.md](docs/troubleshooting.md)).
+1. Install VB-CABLE (see *Setup → Devices* or [docs/troubleshooting.md](docs/troubleshooting.md)).
 2. Start `VoiceStudio.exe`. On first start it picks the default microphone and, if present, **CABLE Input** as the output.
 3. In Discord/Zoom/Teams, select **CABLE Output** as the microphone.
-4. Press **Test virtual microphone** on the *Audio Devices* screen to confirm routing.
+4. Press **Test virtual microphone** on *Setup → Devices* to confirm routing.
 
 Settings, logs and crash dumps live in `%LOCALAPPDATA%\VoiceStudio\`.
 
@@ -133,6 +136,7 @@ choose that option in the uninstaller (silent uninstalls keep it).
 - [docs/audio-pipeline.md](docs/audio-pipeline.md): signal flow, buffering policy, real-time rules
 - [docs/latency-benchmarks.md](docs/latency-benchmarks.md): latency model, measurement, soak test, quality tests
 - [docs/troubleshooting.md](docs/troubleshooting.md): setup and common problems
+- [docs/user-guide.md](docs/user-guide.md): the user guide (also shown in the app under *Help & Support*)
 - [docs/implementation-checklist.md](docs/implementation-checklist.md): phase status
 - [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
 

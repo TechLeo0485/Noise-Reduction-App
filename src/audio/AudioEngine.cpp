@@ -332,6 +332,10 @@ void AudioEngine::processFrame() noexcept {
     metrics_.activeSuppressor.store(static_cast<int>(diag.activeSuppressor), std::memory_order_relaxed);
     metrics_.requestedModeUnavailable.store(diag.requestedModeUnavailable, std::memory_order_relaxed);
     metrics_.algorithmicLatencySamples.store(diag.algorithmicLatencySamples, std::memory_order_relaxed);
+    metrics_.suppressorLatencySamples.store(diag.suppressorLatencySamples, std::memory_order_relaxed);
+    metrics_.pitchLatencySamples.store(diag.pitchLatencySamples, std::memory_order_relaxed);
+    metrics_.clickLatencySamples.store(diag.clickLatencySamples, std::memory_order_relaxed);
+    metrics_.activeStages.store(diag.activeStages, std::memory_order_relaxed);
 }
 
 } // namespace vs

@@ -11,7 +11,8 @@ Rectangle {
     property string subtitle
     property string icon
     property color iconColor: Theme.accent
-    property int padding: 22
+    property int padding: Theme.cardPadding
+    property int contentSpacing: 16      // between the header and each child (Home uses less on short windows)
     default property alias content: body.data
     property alias actions: actionRow.data
 
@@ -29,7 +30,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: root.padding
-        spacing: 16
+        spacing: root.contentSpacing
 
         RowLayout {
             visible: root.title !== ""

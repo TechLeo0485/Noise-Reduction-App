@@ -14,11 +14,27 @@
 #include "dsp/VoiceStabilizer.h"
 
 #include <array>
+#include <cstdint>
 #include <memory>
 
 namespace vs {
 
 class RnnoiseSuppressor;
+
+// Bits of FrameDiagnostics::activeStages: the processors that actually ran on a frame (not merely switched on: an
+// equalizer with every band flat, a voice character at natural or isolation that is still loading did not run).
+namespace ChainStage {
+inline constexpr std::uint32_t HighPass = 1u << 0;
+inline constexpr std::uint32_t ClickRemoval = 1u << 1;
+inline constexpr std::uint32_t Isolation = 1u << 2;   // isolated audio was delivered (not silence)
+inline constexpr std::uint32_t Suppressor = 1u << 3;  // RNNoise or DSP noise suppression
+inline constexpr std::uint32_t Gate = 1u << 4;
+inline constexpr std::uint32_t Stabilizer = 1u << 5;
+inline constexpr std::uint32_t Equalizer = 1u << 6;
+inline constexpr std::uint32_t Compressor = 1u << 7;
+inline constexpr std::uint32_t Pitch = 1u << 8;       // voice character
+inline constexpr std::uint32_t Limiter = 1u << 9;
+} // namespace ChainStage
 
 struct FrameDiagnostics {
     float inputPeak = 0.0f;
@@ -31,7 +47,11 @@ struct FrameDiagnostics {
     float limiterGainDb = 0.0f;
     float stabilizerGainDb = 0.0f; // level correction of the voice stabilizer
     float stabilizerToneDb = 0.0f; // its 200 Hz shelf (negative: closer than usual)
-    int algorithmicLatencySamples = 0;
+    int algorithmicLatencySamples = 0;  // sum of the parts below (what the frame was actually delayed by)
+    int suppressorLatencySamples = 0;
+    int pitchLatencySamples = 0;
+    int clickLatencySamples = 0;
+    std::uint32_t activeStages = 0;     // ChainStage bits
     SuppressorKind activeSuppressor = SuppressorKind::Off;
     bool requestedModeUnavailable = false;
     bool repairedNonFinite = false;
@@ -42,10 +62,14 @@ struct FrameDiagnostics {
 
 // The complete per-frame voice processing pipeline (48 kHz mono, 10 ms frames):
 //
-//   input gain -> high-pass -> strict voice isolation (optional, VoxLock on its own thread)
-//   -> noise suppressor (Off / DSP / RNNoise) -> noise gate -> voice stabilizer (distance)
-//   -> [EQ, compressor, pitch in configurable order] -> voice volume -> mute
-//   -> limiter -> NaN guard + hard clip
+//   NaN guard -> input gain -> high-pass -> click remover -> strict voice isolation (optional, VoxLock on its own
+//   thread) -> noise suppressor (Off / DSP / RNNoise) -> noise gate -> voice stabilizer (distance)
+//   -> [EQ, compressor, pitch in configurable order] -> voice volume -> mute -> limiter -> NaN guard + hard clip
+//
+// The UI's Voice page shows its tabs in this order (Input, Voice isolation, Noise removal, Stabilizer, Voice effects,
+// Output). Every optional processor can be switched off on its own; the noise-removal and voice-effects stages also
+// have a stage switch (see ParamId). Off means bypassed - no DSP and no inference - with a short crossfade, and
+// every setting kept. The input gain, the NaN guards and the final hard clip always run.
 //
 // Construction allocates everything (including the RNNoise state) so process() is
 // real-time safe. Not thread-safe: process() must be called from one thread at a time.

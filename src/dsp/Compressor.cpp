@@ -31,7 +31,7 @@ void Compressor::configure(bool enabled, float thresholdDb, float ratio, float a
 }
 
 void Compressor::updateParameters(const EngineParameters& p) noexcept {
-    configure(p.getBool(ParamId::CompressorEnabled), p.get(ParamId::CompThresholdDb), p.get(ParamId::CompRatio),
+    configure(compressorActive(p), p.get(ParamId::CompThresholdDb), p.get(ParamId::CompRatio),
               p.get(ParamId::CompAttackMs), p.get(ParamId::CompReleaseMs), p.get(ParamId::CompMakeupDb));
 }
 

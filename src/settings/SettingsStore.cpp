@@ -112,6 +112,7 @@ QByteArray SettingsStore::toJson(const AppSettings& s) {
     root["performanceMode"] = QString::fromStdString(s.performanceMode);
     root["logLevel"] = static_cast<int>(s.logLevel);
     root["advancedUi"] = s.advancedUi;
+    root["sidebarCollapsed"] = s.sidebarCollapsed;
     root["closeToTray"] = s.closeToTray;
     root["virtualMicAdopted"] = s.virtualMicAdopted;
     root["processor"] = QString::fromStdString(s.processor);
@@ -124,6 +125,7 @@ QByteArray SettingsStore::toJson(const AppSettings& s) {
     root["hotkeyMute"] = QString::fromStdString(s.hotkeyMute);
     root["hotkeyNextVoice"] = QString::fromStdString(s.hotkeyNextVoice);
     root["hotkeyVoiceOnOff"] = QString::fromStdString(s.hotkeyVoiceOnOff);
+    root["hotkeyProcessing"] = QString::fromStdString(s.hotkeyProcessing);
     root["isolationModel"] = QString::fromStdString(s.isolationModel);
     QJsonArray voices;
     for (const CustomVoice& voice : s.customVoices) {
@@ -216,9 +218,13 @@ bool SettingsStore::fromJson(const QByteArray& json, AppSettings& out, QString* 
     }
 
     s.activePreset = root.value("activePreset").toString(QString::fromStdString(s.activePreset)).toStdString();
-    s.performanceMode = root.value("performanceMode").toString(QString::fromStdString(s.performanceMode)).toStdString();
+    // Profiles renamed in 2.0 ("maximumNoiseReduction" -> "maximumQuality"); a key this version does not know
+    // becomes "custom" (the stored values are kept as they are).
+    s.performanceMode = canonicalPerformanceKey(
+        root.value("performanceMode").toString(QString::fromStdString(s.performanceMode)).toStdString());
     s.logLevel = static_cast<LogLevel>(std::clamp(root.value("logLevel").toInt(1), 0, 4));
     s.advancedUi = root.value("advancedUi").toBool(false);
+    s.sidebarCollapsed = root.value("sidebarCollapsed").toBool(false);
     s.closeToTray = root.value("closeToTray").toBool(true);
     s.virtualMicAdopted = root.value("virtualMicAdopted").toBool(false);
     s.processor = root.value("processor").toString(QStringLiteral("auto")).toStdString();
@@ -226,6 +232,7 @@ bool SettingsStore::fromJson(const QByteArray& json, AppSettings& out, QString* 
     s.hotkeyMute = loadHotkey(root, "hotkeyMute", AppSettings::kDefaultHotkeyMute);
     s.hotkeyNextVoice = loadHotkey(root, "hotkeyNextVoice", AppSettings::kDefaultHotkeyNextVoice);
     s.hotkeyVoiceOnOff = loadHotkey(root, "hotkeyVoiceOnOff", AppSettings::kDefaultHotkeyVoiceOnOff);
+    s.hotkeyProcessing = loadHotkey(root, "hotkeyProcessing", AppSettings::kDefaultHotkeyProcessing);
     {
         const std::string model = root.value("isolationModel").toString().toStdString();
         if (findIsolationModel(model) != nullptr) {

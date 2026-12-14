@@ -16,6 +16,9 @@ namespace vs {
 
 // Everything persisted between runs. Plain data; validated on load.
 struct AppSettings {
+    // Still 1 in 2.0: every field 2.0 added is optional with a default, and the one renamed value (the performance
+    // profile "maximumNoiseReduction") is mapped when it is read. Keeping 1 lets an older VoiceStudio still read the
+    // file after a downgrade instead of resetting everything.
     static constexpr int kCurrentVersion = 1;
 
     int version = kCurrentVersion;
@@ -28,6 +31,7 @@ struct AppSettings {
     LogLevel logLevel = LogLevel::Info;
     bool engineEnabled = true;
     bool advancedUi = false; // simple UI by default; technical screens are opt-in
+    bool sidebarCollapsed = false; // the sidebar shows icons only
     bool closeToTray = true; // closing the window keeps VoiceStudio running in the notification area
     // The VoiceStudio Virtual Microphone was found once and VoiceStudio switched its output to it (done only once,
     // so a later manual choice of another device sticks).
@@ -46,6 +50,9 @@ struct AppSettings {
     static constexpr const char* kDefaultHotkeyVoiceOnOff = "Ctrl+Alt+Shift+B";
     std::string hotkeyNextVoice = kDefaultHotkeyNextVoice;
     std::string hotkeyVoiceOnOff = kDefaultHotkeyVoiceOnOff;
+    // Turn all processing (the engine: the master power switch) off and on.
+    static constexpr const char* kDefaultHotkeyProcessing = "Ctrl+Alt+Shift+P";
+    std::string hotkeyProcessing = kDefaultHotkeyProcessing;
     // Voices the user saved under their own names (after the built-in looks), and the voice that "voice effects
     // on" returns to after they were turned off.
     std::vector<CustomVoice> customVoices;

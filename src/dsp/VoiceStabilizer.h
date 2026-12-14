@@ -35,6 +35,10 @@ public:
     void setVoiceProbability(float probability) noexcept { voiceProbability_ = probability; }
 
     [[nodiscard]] float currentGainDb() const noexcept { return gainDb_; }
+    // On, or still gliding back to unity after being switched off.
+    [[nodiscard]] bool processing() const noexcept {
+        return enabled_ || gainDb_ > 0.01f || gainDb_ < -0.01f || toneDb_ > 0.01f || toneDb_ < -0.01f;
+    }
     [[nodiscard]] float currentToneDb() const noexcept { return toneDb_; }
 
 private:

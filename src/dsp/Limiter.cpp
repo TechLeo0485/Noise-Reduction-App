@@ -31,7 +31,22 @@ void Limiter::updateParameters(const EngineParameters& p) noexcept {
 
 void Limiter::process(float* samples, std::size_t count) noexcept {
     if (!enabled_) {
-        lastGainReductionDb_ = 0.0f;
+        // Switched off while turning a peak down: release that reduction at the normal rate instead of jumping
+        // back to full level (an audible step). New peaks are not followed any more; the chain's final hard clip
+        // at 0 dBFS stays as the protection. Once released, nothing runs (true bypass).
+        if (envelope_ <= ceiling_) {
+            envelope_ = 0.0f;
+            lastGainReductionDb_ = 0.0f;
+            return;
+        }
+        float minGain = 1.0f;
+        for (std::size_t i = 0; i < count; ++i) {
+            envelope_ *= releaseCoeff_;
+            const float gain = envelope_ > ceiling_ ? ceiling_ / envelope_ : 1.0f;
+            minGain = std::min(minGain, gain);
+            samples[i] *= gain;
+        }
+        lastGainReductionDb_ = linearToDb(minGain);
         return;
     }
     float minGain = 1.0f;

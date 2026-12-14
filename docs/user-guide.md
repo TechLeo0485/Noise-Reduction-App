@@ -34,17 +34,24 @@ The checklist disappears once everything is green.
 
 | Page | What it is for |
 |---|---|
-| **Home** | Is everything working, live levels and delay, and the everyday choices: how you **sound like**, **background noise**, **only my voice**, **steady voice at any distance** and hearing yourself |
-| **Voice** | The voice changer: pick a voice, adjust **Pitch**, **Thickness** and **Presence**, save your own voices, hear yourself; *More controls* holds tone, evening out, limiter and effect order |
-| **Clean-up** | Background noise level and engine, ready-made settings per situation |
-| **Only my voice** | Strict voice isolation, the **isolation model** and recording your voice |
-| **Setup** | Microphone, virtual microphone, headphones, general settings, **Delay**, help; *Advanced* holds processor, speed, buffers, measurements and logging |
+| **Home** | Everything for a call on one screen: whether you are live, the microphone meters and volume, quick switches for **noise removal**, **voice isolation**, **stabilizer** and **voice effects**, the **performance profile**, your **situation** and **voice**, *Hear yourself*, your devices and a short CPU / GPU / delay / health summary |
+| **Voice** | Every processing stage, one tab each, in the order your voice goes through them: **Input → Voice isolation → Noise removal → Stabilizer → Voice effects → Output** |
+| **Setup** | Tabs for **Devices**, **Performance**, **General**, **Shortcuts**, **Updates** and **Diagnostics** |
 
-The sidebar holds the **On/Off** switch for VoiceStudio, **Mute microphone** and **Help and guide**. The top right
-shows whether VoiceStudio is **Live** and the current **Delay** (click it to open Setup).
-Expert settings sit in the **Advanced** card at the bottom of the page they belong to. Click a section to open it.
+The tabs on the Voice page also show the signal chain: each tab says whether its stage is **Active**, **Bypassed**
+(switched off), **Loading**, **Degraded**, **Unavailable** or in **Error** - taken from what the audio engine is doing,
+not from the switch alone. Each stage tab has the stage's on/off switch, the delay it adds right now and **Reset to
+default**. Use ← and → to move between tabs.
 
-### Choosing your microphone (Setup page)
+The sidebar holds **Home**, **Voice** and **Setup**, and at the bottom **Help & Support**, the **Processing on/off**
+switch for VoiceStudio and **Mute mic**. **Collapse** shrinks the sidebar to icons (it also does this by itself when
+the window is narrow; *Setup → General → Compact sidebar* keeps it that way). The top right shows whether VoiceStudio
+is **Live** and the current **Delay**.
+
+Pages from earlier versions moved: *Clean-up* is now **Voice → Noise removal** (rumble filter and click remover are on
+**Voice → Input**), *Only my voice* is **Voice → Voice isolation**, and the voice changer is **Voice → Voice effects**.
+
+### Choosing your microphone (Setup → Devices)
 
 * **1. Your microphone**: click the microphone you speak into. A green bar under it shows **"Hearing you"** when you talk.
   *Windows default microphone* follows whatever Windows uses. If the Windows default is a virtual microphone
@@ -64,7 +71,7 @@ your voice to **VoiceStudio Mic Feed** by itself; in Discord, OBS, games or Wind
 ### Using your own virtual microphone
 
 VoiceStudio works with any virtual audio driver, not only VB-CABLE. Devices with "cable" or "virtual" in their name are found automatically.
-If yours is not, open **Setup → 2. Send your voice to apps → Use my own virtual microphone** and switch on both of its sides:
+If yours is not, open **Setup → Devices → 2. Send your voice to apps → Use my own virtual microphone** and switch on both of its sides:
 the **playback side** (VoiceStudio sends your voice there) and the **recording side** (call apps use it as the microphone).
 
 ---
@@ -91,12 +98,12 @@ Your speakers and headphones in the call app stay unchanged.
 
 This is for situations like a job interview where others may talk in the same room.
 
-1. Go to **Only my voice** and click **Start recording** (card *My voice*).
+1. Go to **Voice → Voice isolation** and click **Start recording** (card *My voice*).
 2. Follow the guide on screen. It changes every 20 seconds: **normal**, **louder**, **quiet**, **higher**, **lower**, **with feeling**, then **free talk**.
    Talk as long as you like (1 to 3 minutes works great, up to 30 minutes), then click **Done**.
    * Be **alone and in a quiet room** while recording.
    * Use the **same microphone** you will use in the call.
-3. Turn on **Strict voice isolation** (card *Only send my voice*, on Only my voice or Home).
+3. Turn on **Voice isolation** with the switch at the top of that tab, or on Home.
 
 The network that recognises you listens to 3 seconds of your voice. After you click **Done**, VoiceStudio tries several 3-second
 samples from different parts of your recording (normal, loud, quiet, high, low...) on the rest of your recording and keeps the
@@ -108,7 +115,7 @@ The whole recording is saved as `my_voice_recording.wav`. Click **Open folder** 
 
 ### Choosing the isolation model
 
-On **Only my voice**, card *Isolation model*. All models use the same recording of your voice, so you can switch any time
+On **Voice → Voice isolation**, card *Isolation model*. All models use the same recording of your voice, so you can switch any time
 without recording again. Your microphone is silenced for a moment while the model switches.
 
 | Model | Technology | Best for | Delay | CPU | When you talk at the same time as someone else |
@@ -137,7 +144,7 @@ is trained with `tools\voicefilter` (see its README) and placed in `models\voice
 ### Good to know
 
 * Your voice reaches the other side about **0.08 seconds later** while isolation is on. That's not noticeable in conversation.
-  The whole delay - microphone to call app - always stays **under 0.3 seconds**; Setup → **Delay** shows it.
+  The whole delay - microphone to call app - always stays **under 0.3 seconds**; **Setup → Performance** shows where it comes from.
 * Isolation runs where it is fastest. A graphics card is not always faster: if the one you choose is slower than
   your CPU, VoiceStudio uses the CPU and says so.
 * **Safety first:** while isolation is on, VoiceStudio never sends your raw microphone. If isolation cannot run (for example right after starting, or without a recorded voice), your microphone is **silenced** and a yellow warning explains why.
@@ -148,9 +155,10 @@ is trained with `tools\voicefilter` (see its README) and placed in `models\voice
 
 ## 5. Sound settings
 
-* **Voice changer** (Voice page; the voices are also on Home under *Sound like*): click a voice - **Natural**, **Strong & Thick**,
-  **Deep**, **Warm**, **Radio**, **Clear**, **Lighter** or **Very Deep** - and it is used right away. The **Voice effects** switch
-  turns them off (your natural voice) and back on. Adjust the voice under *Adjust this voice*:
+* **Voice changer** (**Voice → Voice effects**; the voice is also chosen on Home under *Voice profile*): click a voice -
+  **Natural**, **Strong & Thick**, **Deep**, **Warm**, **Radio**, **Clear**, **Lighter** or **Very Deep** - and it is
+  used right away. The switch on the *Voice character* card turns it off (your natural voice) and back on. Adjust the
+  voice under *Adjust this voice*:
   * **Pitch**: a lower (or higher) pitch. Your voice keeps its own tone, so it sounds deeper and stronger, not robotic.
   * **Thickness**: a thicker, bigger voice. Move it left for a lighter voice.
   * **Presence**: keeps a deeper voice clear and forward.
@@ -161,17 +169,56 @@ is trained with `tools\voicefilter` (see its README) and placed in `models\voice
   A lower voice would normally pile up bass and sound boomy; VoiceStudio holds the bass back automatically (more the deeper you go),
   so it sounds strong and thick instead. For strong and thick: 1 to 2 steps of Pitch and some Thickness (that is *Strong & Thick*).
   Voice character adds about 35 ms of delay while it is on, and none when it is set to Natural.
-* **Background noise** (Home): *Off*, *Light*, *Balanced* or *Strong*. *Balanced* suits most rooms. Details are on Clean-up.
-* **Clicks and taps** (Clean-up → Advanced noise settings, experimental, off by default): turns down mouse clicks
-  and keys between your words. It catches about half of them and can slightly soften some consonants.
-* **Situation** (Clean-up): ready-made noise and tone settings such as **Interview**, **Natural Voice**, **Gaming** and **Streaming**. Your voice character is kept when you switch.
-* **Steady voice at any distance** (Home or Voice): on by default. Leaning in makes a voice louder and boomier,
+* **Tone, evening out and effect order** (**Voice → Voice effects**): the equalizer (bass, warmth, mid, clarity,
+  brightness) has its own switch; *Even out loud and quiet speech* is the compressor; *Effect order* sets the order the
+  three effects run in.
+* **Background noise** (Home or **Voice → Noise removal**): *Off*, *Light*, *Balanced* or *Strong*. *Balanced* suits
+  most rooms. *Off* switches the whole noise removal stage off and keeps your settings for when you switch it on.
+* **Rumble filter** and **Clicks and taps** (**Voice → Input**; clicks and taps is experimental and off by default):
+  the click remover turns down mouse clicks and keys between your words. It catches about half of them and can
+  slightly soften some consonants.
+* **Situation** (Home or **Voice → Noise removal**): ready-made noise and tone settings such as **Interview**,
+  **Natural Voice**, **Gaming** and **Streaming**. Your voice character, the stage switches and your performance profile
+  are kept when you switch.
+* **Stabilizer** (Home or **Voice → Stabilizer**): on by default. Leaning in makes a voice louder and boomier,
   sitting back makes it quieter and thinner - and the voice character would then sound different each time.
   The stabilizer evens out your level and that low end before the voice effects, so you sound the same at any distance.
-  The two boxes under the switch show what it is correcting right now.
-* **Microphone volume** (Home): aim for the microphone meter to read **Good** when you speak normally.
-* **Mute**: **Mute microphone** in the sidebar, right-click the tray icon → **Mute microphone**, or press
+  The tab shows what it is correcting right now.
+* **Microphone volume** (Home or **Voice → Input**): aim for the microphone meter to read **Good** when you speak normally.
+* **Voice volume and limiter** (**Voice → Output**): the level after every effect, and the limiter that catches peaks.
+  A hard clip at 0 dBFS always stays on.
+* **Mute**: **Mute mic** in the sidebar, right-click the tray icon → **Mute microphone**, or press
   **Ctrl+Alt+Shift+M** anywhere (see *Keyboard shortcuts* below).
+
+### Switching stages off to save CPU
+
+Every stage you do not need can be switched off - on Home, or with the switch at the top of its Voice tab. A stage
+that is off is **bypassed**: it uses no CPU and adds no delay, and all its settings are kept, so it sounds exactly the
+same when you switch it back on. Switching is smooth (no click). Input and Output always run.
+
+* **Voice isolation off** stops its neural network: no inference runs. The model stays loaded, so switching it on
+  again is quick; while it starts, your microphone is briefly silenced (never passed through unfiltered).
+* **Noise removal off** bypasses the noise suppressor and the noise gate.
+* **Voice effects off** bypasses the equalizer, the compressor and the voice character together. Each of them also has
+  its own switch on the Voice effects tab.
+
+### Performance profiles
+
+**Setup → Performance** (or *Performance* on Home) chooses which stages run and how much buffering is used. A profile
+does not change how you sound otherwise: your situation, voice and recorded voice stay as they are.
+
+| Profile | What it does |
+|---|---|
+| **Minimal** | Only sends your microphone to the virtual microphone: noise removal, stabilizer, voice effects and the click remover off. The lowest CPU use. |
+| **Low Resource** | Simple (DSP) noise removal and the stabilizer; voice effects off. For older or busy computers. |
+| **Balanced** (recommended) | AI noise removal (RNNoise), stabilizer and voice effects at the normal buffer. |
+| **Maximum Quality** | Everything you switched on, with AI noise removal and a larger safety buffer against dropouts (+8 ms). |
+| **Ultra-Low Latency** | Smallest device buffers and no click remover. The most sensitive to CPU spikes. |
+| **Custom** | Chosen automatically when you change one of these settings yourself. |
+
+**Minimal** and **Low Resource** are meant to run without voice isolation. If isolation is on, VoiceStudio asks
+first: **Switch isolation off**, **Keep isolation on** (the profile is used for everything else), or **Cancel**.
+A profile never switches isolation off without asking.
 
 ### Check how you sound
 
@@ -195,12 +242,15 @@ They work everywhere - in a game, in the call app, or while VoiceStudio is hidde
 | **Ctrl+Alt+Shift+V** | Shows the VoiceStudio window; press it again to hide the window (VoiceStudio keeps running in the tray) |
 | **Ctrl+Alt+Shift+M** | Mutes the microphone, or unmutes it again |
 | **Ctrl+Alt+Shift+N** | Switches to the next voice (built-in voices, then your saved ones) |
-| **Ctrl+Alt+Shift+B** | Turns the voice effects off (natural voice), or back on to the last voice |
+| **Ctrl+Alt+Shift+B** | Turns the voice character off (natural voice), or back on to the last voice |
+| **Ctrl+Alt+Shift+P** | Turns all VoiceStudio processing off, or back on (the same as the **Processing** switch in the sidebar) |
 
-To change one, open **Setup → Keyboard shortcuts**, click the keys and press the new combination (Esc cancels).
+To change one, open **Setup → Shortcuts**, click the keys and press the new combination (Esc cancels).
 Use Ctrl, Alt or Win together with a letter, number or F-key, so the keys keep working for typing in other apps.
 **Off** turns a shortcut off; **Default** brings the original keys back. If another app already uses the keys,
-the card says so - choose other keys. The tray menu shows the current shortcuts next to its entries.
+the card says so - choose other keys. Keys already used by another VoiceStudio shortcut are refused while you
+press them. **Restore all defaults** brings every original key back. The tray menu shows the current shortcuts next
+to its entries.
 
 ### Updates
 
@@ -222,9 +272,9 @@ connection VoiceStudio makes to the internet.
 **People in the call can't hear me**
 
 1. In the call app the microphone must be **CABLE Output** (not your real microphone, not "CABLE Input").
-2. In VoiceStudio → **Setup**: the green line must say **Sending your voice to "CABLE Input"** (or your own virtual microphone).
+2. In VoiceStudio → **Setup → Devices**: the green line must say **Sending your voice to "CABLE Input"** (or your own virtual microphone).
 3. VoiceStudio must be running (tray icon visible) and not muted.
-4. Click **Test virtual microphone** on the Setup page.
+4. Click **Test virtual microphone** on **Setup → Devices**.
 
 **There is a yellow "microphone is silenced" warning.**
 Strict voice isolation is on but cannot run yet. Record your voice, or wait a few seconds after starting. If it says isolation is unavailable, switch strict isolation off.
@@ -233,7 +283,7 @@ Strict voice isolation is on but cannot run yet. Record your voice, or wait a fe
 See *What to expect* in section 4. Move the microphone closer to you, move others away, and record your voice again in a quiet room with the microphone you use for calls.
 
 **My voice sounds choppy or has small gaps.**
-Close heavy programs (games, video editing). VoiceStudio adjusts itself if the computer is too busy. Under **Setup → Advanced → Speed vs. stability**, choose a more stable option.
+Close heavy programs (games, video editing). VoiceStudio adjusts itself if the computer is too busy. Under **Setup → Performance**, choose **Maximum Quality** (a larger safety buffer) or switch off stages you do not need (**Low Resource** or **Minimal**).
 
 **"CABLE Output" / "CABLE Input" does not appear.**
 Restart Windows after installing. Still missing? Run the setup again with **Install VB-CABLE** ticked, or install it by hand from vb-audio.com/Cable.
@@ -242,17 +292,17 @@ Restart Windows after installing. Still missing? Run the setup again with **Inst
 Turn off **Listen live**, or use headphones instead of speakers.
 
 **After unplugging a headset, the microphone stopped.**
-VoiceStudio reconnects automatically. If it does not, open **Setup** and click your microphone again.
+VoiceStudio reconnects automatically. If it does not, open **Setup → Devices** and click your microphone again.
 
 **Still stuck?**
-In **Setup → Help and troubleshooting**, click **Copy diagnostics** and paste it to whoever helps you. It contains settings and device names only, never audio.
+In **Setup → Diagnostics**, click **Copy to clipboard** (or **Save to file**) and send it to whoever helps you. It contains settings and device names only, never audio.
 
 ---
 
 ## 8. Privacy
 
 * All audio is processed **on your computer** and is never sent anywhere. VoiceStudio does not use the internet.
-* The only audio saved to disk is the voice you record on **Only my voice** (card *My voice*): the full recording and the 3-second sample used by strict isolation (`%LOCALAPPDATA%\VoiceStudio\voice`). **Delete** removes both.
+* The only audio saved to disk is the voice you record on **Voice → Voice isolation** (card *My voice*): the full recording and the 3-second sample used by strict isolation (`%LOCALAPPDATA%\VoiceStudio\voice`). **Delete** removes both.
 * Logs contain events and device names only.
 
 ---

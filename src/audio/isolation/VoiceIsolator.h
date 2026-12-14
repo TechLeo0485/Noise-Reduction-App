@@ -278,6 +278,7 @@ private:
     std::chrono::steady_clock::time_point lastLateTime_{}; // monitor: when the last late chunk was seen
     std::uint64_t lastUnderrunsSeen_ = 0;              // monitor
     int strainedTicks_ = 0;                            // monitor: seconds in a row close to the deadline
+    std::uint64_t monitorSeenFrames_ = 0;              // monitor: enabledFrames_ at its previous tick
 
     // Loader thread
     std::mutex loaderMutex_;
@@ -344,6 +345,11 @@ private:
     voxlock::VoiceCheck voiceCheck_;                  // checker
     voxlock::VoiceCheck::Gate publishedGate_ = voxlock::VoiceCheck::Gate::Open; // checker
     std::uint32_t seenCheckRestarts_ = 0;             // checker
+
+    // Frames process() received with isolation on (capture thread increments). The monitor and the worker compare it
+    // with what they saw last: unchanged means isolation is off (or the engine stopped), so there is no inference
+    // load to adapt to and nothing to wake up for.
+    std::atomic<std::uint64_t> enabledFrames_{0};
 
     // Capture-thread state
     bool wasEnabled_ = false;

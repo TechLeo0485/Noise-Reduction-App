@@ -47,6 +47,10 @@ public:
     std::atomic<int> activeSuppressor{-1};
     std::atomic<bool> requestedModeUnavailable{false};
     std::atomic<int> algorithmicLatencySamples{0};
+    std::atomic<int> suppressorLatencySamples{0};
+    std::atomic<int> pitchLatencySamples{0};
+    std::atomic<int> clickLatencySamples{0};
+    std::atomic<std::uint32_t> activeStages{0}; // ChainStage bits of the last processed frame
 
     // Capture / processing counters.
     std::atomic<std::uint64_t> framesProcessed{0};

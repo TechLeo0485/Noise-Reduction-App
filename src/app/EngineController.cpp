@@ -12,11 +12,14 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QSettings>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QMap>
 #include <QMetaObject>
+#include <QSaveFile>
 #include <QUrl>
 
 #include <algorithm>
@@ -156,6 +159,29 @@ EngineController::EngineController(QObject* parent) : QObject(parent), settingsP
     saveTimer_.setSingleShot(true);
     saveTimer_.setInterval(1000);
     connect(&saveTimer_, &QTimer::timeout, this, &EngineController::saveNow);
+
+    // One place that keeps the stage states (Home, the Voice tabs, the signal chain) in step with the engine.
+    connect(this, &EngineController::paramsChanged, this, &EngineController::refreshStages);
+    connect(this, &EngineController::isolationChanged, this, &EngineController::refreshStages);
+    connect(this, &EngineController::statusChanged, this, &EngineController::refreshStages);
+    refreshStages();
+}
+
+void EngineController::setSidebarCollapsed(bool collapsed) {
+    if (settings_.sidebarCollapsed != collapsed) {
+        settings_.sidebarCollapsed = collapsed;
+        emit configChanged();
+        scheduleSave();
+    }
+}
+
+void EngineController::setUiVisible(bool visible) {
+    if (visible == uiVisible_) {
+        return;
+    }
+    uiVisible_ = visible;
+    meterTimer_.setInterval(visible ? 33 : 250);
+    emit uiVisibleChanged();
 }
 
 EngineController::~EngineController() {
@@ -473,6 +499,9 @@ constexpr NoiseLevelPreset kNoiseLevels[] = {
 } // namespace
 
 int EngineController::noiseLevel() const {
+    if (!params_.getBool(ParamId::NoiseRemovalEnabled)) {
+        return 0; // the stage is bypassed (its settings are kept for when it is switched on again)
+    }
     const bool suppression = params_.getBool(ParamId::SuppressionEnabled);
     const bool gate = params_.getBool(ParamId::GateEnabled);
     if (!suppression && !gate) {
@@ -494,13 +523,24 @@ void EngineController::setNoiseLevel(int level) {
     if (level < 0 || level > 3) {
         return;
     }
+    if (level == 0) {
+        // Off bypasses the whole noise-removal stage and keeps its settings, so switching it on again (Home, the
+        // Noise removal tab or a level) brings back exactly what was set.
+        params_.set(ParamId::NoiseRemovalEnabled, 0.0f);
+        refreshPerformanceMode();
+        emit paramsChanged();
+        scheduleSave();
+        return;
+    }
     const NoiseLevelPreset& l = kNoiseLevels[level];
+    // The engine (RNNoise or DSP) is left as it is: it is a performance choice (Setup > Performance).
+    params_.set(ParamId::NoiseRemovalEnabled, 1.0f);
     params_.set(ParamId::SuppressionEnabled, l.suppression ? 1.0f : 0.0f);
-    params_.set(ParamId::SuppressionMode, rnnoiseAvailable() ? 1.0f : 0.0f);
     params_.set(ParamId::SuppressionStrength, l.strength);
     params_.set(ParamId::GateEnabled, l.gate ? 1.0f : 0.0f);
     params_.set(ParamId::GateRangeDb, l.gateRangeDb);
     params_.set(ParamId::GateRatio, l.gateRatio);
+    refreshPerformanceMode();
     if (!presetModified_) {
         presetModified_ = true;
         emit presetsChanged();
@@ -550,6 +590,9 @@ QString EngineController::hotkey(const QString& action) const {
     if (action == QLatin1String("voiceOnOff")) {
         return QString::fromStdString(settings_.hotkeyVoiceOnOff);
     }
+    if (action == QLatin1String("processing")) {
+        return QString::fromStdString(settings_.hotkeyProcessing);
+    }
     return {};
 }
 
@@ -558,6 +601,7 @@ void EngineController::setHotkey(const QString& action, const QString& text) {
                         : action == QLatin1String("mute")       ? &settings_.hotkeyMute
                         : action == QLatin1String("nextVoice")  ? &settings_.hotkeyNextVoice
                         : action == QLatin1String("voiceOnOff") ? &settings_.hotkeyVoiceOnOff
+                        : action == QLatin1String("processing") ? &settings_.hotkeyProcessing
                                                                 : nullptr;
     if (slot != nullptr && *slot != text.toStdString()) {
         *slot = text.toStdString();
@@ -758,12 +802,14 @@ QVariantList EngineController::performanceModes() const {
         m["label"] = QString::fromLatin1(p.label);
         m["description"] = QString::fromLatin1(p.description);
         m["targetMs"] = p.outputTargetMs;
+        m["disablesIsolation"] = p.disablesIsolation;
+        m["lowLatencyBuffers"] = p.bufferMode == BufferMode::LowLatency;
         list.append(m);
     }
     return list;
 }
 
-void EngineController::setPerformanceMode(const QString& key) {
+void EngineController::setPerformanceMode(const QString& key, bool disableIsolation) {
     const PerformanceProfile* profile = findPerformanceProfile(key.toStdString());
     if (profile == nullptr) {
         return;
@@ -773,11 +819,68 @@ void EngineController::setPerformanceMode(const QString& key) {
         settings_.engine.bufferMode = profile->bufferMode;
         settings_.engine.outputTargetMs = profile->outputTargetMs;
         for (const auto& [id, value] : profile->values) {
-            params_.set(id, value);
+            // The noise engine: RNNoise only if this build has it (otherwise DSP, as the chain would fall back to).
+            const bool rnnoise = id == ParamId::SuppressionMode &&
+                                 static_cast<int>(value) == static_cast<int>(SuppressionMode::RNNoise);
+            params_.set(id, rnnoise && !rnnoiseAvailable() ? static_cast<float>(SuppressionMode::DspOnly) : value);
+        }
+        // Voice isolation is a privacy setting: only switched off when the user confirmed it for this profile.
+        if (profile->disablesIsolation && disableIsolation && params_.getBool(ParamId::IsolationEnabled)) {
+            params_.set(ParamId::IsolationEnabled, 0.0f);
+            logInfo("Strict voice isolation disabled (performance profile " + std::string(profile->key) + ")");
+            refreshIsolation();
         }
         emit paramsChanged();
     }
+    logInfo("Performance profile: " + std::string(profile->key));
     pushConfig();
+}
+
+void EngineController::refreshPerformanceMode() {
+    const PerformanceProfile* profile = findPerformanceProfile(settings_.performanceMode);
+    if (profile == nullptr || profile->mode == PerformanceMode::Custom) {
+        return;
+    }
+    if (!profileMatches(*profile, params_) && profile->values.size() > 0) {
+        settings_.performanceMode = "custom";
+        emit configChanged();
+    }
+}
+
+void EngineController::resetStage(const QString& stage) {
+    std::vector<ParamId> ids;
+    if (stage == QLatin1String("input")) {
+        ids = {ParamId::InputGainDb, ParamId::HighPassEnabled, ParamId::HighPassHz, ParamId::ClickRemovalEnabled};
+    } else if (stage == QLatin1String("noise")) {
+        ids = {ParamId::SuppressionEnabled, ParamId::SuppressionStrength, ParamId::GateEnabled,
+               ParamId::GateThresholdDb, ParamId::GateRangeDb, ParamId::GateRatio, ParamId::GateAttackMs,
+               ParamId::GateHoldMs, ParamId::GateReleaseMs, ParamId::GateUseVad};
+    } else if (stage == QLatin1String("effects")) {
+        ids = {ParamId::EqEnabled, ParamId::BassDb, ParamId::WarmthDb, ParamId::MidDb, ParamId::ClarityDb,
+               ParamId::TrebleDb, ParamId::CompressorEnabled, ParamId::CompThresholdDb, ParamId::CompRatio,
+               ParamId::CompAttackMs, ParamId::CompReleaseMs, ParamId::CompMakeupDb, ParamId::PitchEnabled,
+               ParamId::PitchSemitones, ParamId::PitchBodySt, ParamId::PitchPresenceDb};
+        params_.setEffectOrder(defaultEffectOrder());
+    } else if (stage == QLatin1String("output")) {
+        ids = {ParamId::VoiceVolumeDb, ParamId::LimiterEnabled, ParamId::LimiterCeilingDb, ParamId::LimiterReleaseMs};
+    } else if (stage == QLatin1String("stabilizer")) {
+        ids = {ParamId::StabilizerEnabled};
+    } else {
+        return;
+    }
+    bool scoped = false;
+    for (ParamId id : ids) {
+        params_.set(id, paramSpec(id).defaultValue);
+        scoped = scoped || isPresetScoped(id);
+    }
+    logInfo("Reset to defaults: " + stage.toStdString());
+    if (scoped && !presetModified_) {
+        presetModified_ = true;
+        emit presetsChanged();
+    }
+    refreshPerformanceMode();
+    emit paramsChanged();
+    scheduleSave();
 }
 
 void EngineController::setSelectedBackend(const QString& id) {
@@ -903,6 +1006,9 @@ void EngineController::setParam(const QString& key, const QVariant& value) {
     if (isPresetScoped(spec->id) && !presetModified_) {
         presetModified_ = true;
         emit presetsChanged();
+    }
+    if (isProfileControlled(spec->id)) {
+        refreshPerformanceMode();
     }
     emit paramsChanged();
     scheduleSave();
@@ -1155,6 +1261,7 @@ void EngineController::applyPreset(const QString& name) {
     }
     settings_.activePreset = key;
     presetModified_ = false;
+    refreshPerformanceMode(); // a preset may choose the noise engine (e.g. Low CPU: DSP)
     emit paramsChanged();
     emit presetsChanged();
     scheduleSave();
@@ -1449,12 +1556,47 @@ void EngineController::updateStats() {
     }
 
     s["processCpuPercent"] = proc.cpuPercent >= 0.0 ? round1(proc.cpuPercent) : -1.0;
+    // GPU: measured from the Windows GPU engine counters every 2 s (each sample enumerates all GPU engines); -1 when
+    // Windows does not provide them. Never estimated.
+    if (gpuTicks_++ % 4 == 0) {
+        gpuPercent_ = gpuUsage_.sample();
+    }
+    s["processGpuPercent"] = gpuPercent_ >= 0.0 ? round1(gpuPercent_) : -1.0;
+    s["gpuCountersAvailable"] = gpuUsage_.available();
+    // Delay added by each stage right now (what the engine actually runs).
+    s["latencyInputMs"] = round2(m.clickLatencySamples.load() * 1000.0 / VoiceProcessingChain::kSampleRate);
+    s["latencyNoiseMs"] = round2(m.suppressorLatencySamples.load() * 1000.0 / VoiceProcessingChain::kSampleRate);
+    s["latencyEffectsMs"] = round2(m.pitchLatencySamples.load() * 1000.0 / VoiceProcessingChain::kSampleRate);
+    s["isolationInferenceAvgMs"] =
+        isolationOn ? round2(iso.inferenceAvgUsPerHop.load() / 1000.0 * std::max(1, isolation_.value("framesPerRun").toInt()))
+                    : -1.0;
     s["workingSetMb"] = round1(proc.workingSetMb);
     s["privateMb"] = round1(proc.privateBytesMb);
     s["restartCount"] = static_cast<qulonglong>(status_.restartCount);
+    // Processing health: audible problems (dropouts, late frames, capture glitches, late isolation chunks) in the
+    // last minute, from the counters above.
+    {
+        const std::uint64_t total = m.output.underruns.load() + m.deadlineMisses.load() + m.captureDiscontinuities.load() +
+                                    iso.underruns.load();
+        // The counters restart with the engine and with "Reset timing window": start the history over then.
+        if (!running || (!dropoutHistory_.empty() && total < dropoutHistory_.back())) {
+            dropoutHistory_.clear();
+        }
+        if (running) {
+            dropoutHistory_.push_back(total);
+            while (dropoutHistory_.size() > 120) { // 60 s of 500 ms ticks
+                dropoutHistory_.pop_front();
+            }
+        }
+        const std::uint64_t dropouts = dropoutHistory_.empty() ? 0 : total - dropoutHistory_.front();
+        s["dropoutsLastMinute"] = static_cast<qulonglong>(dropouts);
+        s["healthState"] = !running ? QStringLiteral("stopped") : dropouts == 0 ? QStringLiteral("good")
+                           : dropouts <= 3 ? QStringLiteral("fair") : QStringLiteral("poor");
+    }
     stats_ = s;
     emit statsChanged();
     refreshIsolation(); // delivering / silencing flags
+    refreshStages();    // which processors ran (sampled from the engine)
 }
 
 void EngineController::resetStatistics() {
@@ -1615,6 +1757,184 @@ void EngineController::refreshIsolation() {
     emit isolationChanged();
 }
 
+// ---- Processing stages ---------------------------------------------------------------------------
+
+namespace {
+
+QVariantMap stageEntry(const char* state, const QString& detail, bool on, double latencyMs) {
+    static const QMap<QString, QString> labels{
+        {"active", "Active"},       {"idle", "Nothing to do"}, {"bypassed", "Bypassed"}, {"standby", "Standby"},
+        {"loading", "Loading"},     {"degraded", "Degraded"},  {"unavailable", "Unavailable"},
+        {"error", "Error"}};
+    QVariantMap m;
+    m["state"] = QString::fromLatin1(state);
+    m["label"] = labels.value(QString::fromLatin1(state));
+    m["detail"] = detail;
+    m["on"] = on;
+    m["latencyMs"] = round1(latencyMs);
+    return m;
+}
+
+} // namespace
+
+void EngineController::refreshStages() {
+    const EngineMetrics& m = supervisor_->engine().metrics();
+    const bool running = engineRunning();
+    const std::uint32_t bits = running ? m.activeStages.load(std::memory_order_relaxed) : 0u;
+    const auto ran = [bits](std::uint32_t bit) { return (bits & bit) != 0; };
+    const auto ms = [](int samples) { return samples * 1000.0 / VoiceProcessingChain::kSampleRate; };
+    const auto on = [this](ParamId id) { return params_.getBool(id); };
+    const char* standby = "standby";
+    const QString engineOff = settings_.engineEnabled ? QStringLiteral("Waiting for the audio engine")
+                                                      : QStringLiteral("VoiceStudio is turned off");
+    QVariantMap stages;
+
+    // Input: always runs (gain, NaN guard); high-pass and click remover are optional.
+    {
+        QStringList parts;
+        if (on(ParamId::HighPassEnabled)) {
+            parts << QStringLiteral("Rumble filter %1 Hz").arg(qRound(params_.get(ParamId::HighPassHz)));
+        }
+        if (on(ParamId::ClickRemovalEnabled)) {
+            parts << QStringLiteral("Click remover");
+        }
+        QVariantMap e = stageEntry(running ? "active" : standby,
+                                   running ? (parts.isEmpty() ? QStringLiteral("Microphone gain only") : parts.join(" · "))
+                                           : engineOff,
+                                   true, running ? ms(m.clickLatencySamples.load(std::memory_order_relaxed)) : 0.0);
+        QVariantMap f;
+        f["highPass"] = ran(ChainStage::HighPass);
+        f["clickRemoval"] = ran(ChainStage::ClickRemoval);
+        e["features"] = f;
+        stages["input"] = e;
+    }
+
+    // Voice isolation: what the isolator really does, not only the switch. Enabled but not delivering means the
+    // microphone is being silenced (fail-closed), which is never shown as working.
+    {
+        const bool enabled = on(ParamId::IsolationEnabled);
+        const QString st = isolation_.value("state").toString();
+        const bool delivering = isolation_.value("delivering").toBool();
+        const double latency = enabled && running ? stats_.value("isolationLatencyMs").toDouble() : 0.0;
+        QVariantMap e;
+        if (st == QLatin1String("notBuilt")) {
+            e = stageEntry("unavailable", QStringLiteral("Not part of this build"), enabled, 0.0);
+        } else if (!enabled) {
+            e = stageEntry("bypassed", QStringLiteral("Off - no model runs"), false, 0.0);
+        } else if (!running) {
+            e = stageEntry(standby, engineOff, true, 0.0);
+        } else if (st == QLatin1String("error")) {
+            e = stageEntry("error", QStringLiteral("Not working - your microphone is silenced"), true, 0.0);
+        } else if (st == QLatin1String("needsEnrollment")) {
+            e = stageEntry("unavailable", QStringLiteral("Record your voice first - your microphone is silenced"), true, 0.0);
+        } else if (!delivering) {
+            e = stageEntry("loading", QStringLiteral("Getting ready - your microphone is silenced"), true, 0.0);
+        } else if (isolation_.value("lightFallback").toBool()) {
+            e = stageEntry("degraded", QStringLiteral("Voice check only: this computer is too slow for the model"), true,
+                           latency);
+        } else {
+            const QString model = isolation_.value("light").toBool() ? QStringLiteral("Voice check only")
+                                  : isolation_.value("model").toString() == QLatin1String("voicefilter")
+                                      ? QStringLiteral("Lightweight filter")
+                                      : QStringLiteral("Full isolation");
+            const QString where = isolation_.value("processorName").toString();
+            e = stageEntry("active", where.isEmpty() ? model : model + QStringLiteral(" on ") + where, true, latency);
+        }
+        stages["isolation"] = e;
+    }
+
+    // Noise removal: the stage switch, then the suppressor and the gate.
+    {
+        const bool stageOn = on(ParamId::NoiseRemovalEnabled);
+        const bool unavailable = running && m.requestedModeUnavailable.load(std::memory_order_relaxed);
+        QStringList parts;
+        if (ran(ChainStage::Suppressor)) {
+            parts << (activeSuppressor_.isEmpty() ? QStringLiteral("Noise suppression") : activeSuppressor_);
+        }
+        if (ran(ChainStage::Gate)) {
+            parts << QStringLiteral("Gate");
+        }
+        QVariantMap e;
+        const double latency = ms(m.suppressorLatencySamples.load(std::memory_order_relaxed));
+        if (!stageOn) {
+            e = stageEntry("bypassed", QStringLiteral("Off - settings kept"), false, 0.0);
+        } else if (!running) {
+            e = stageEntry(standby, engineOff, true, 0.0);
+        } else if (unavailable) {
+            e = stageEntry("degraded", QStringLiteral("The chosen engine is not available; using ") + activeSuppressor_,
+                           true, latency);
+        } else if (parts.isEmpty()) {
+            e = stageEntry("idle", QStringLiteral("Suppressor and gate are both off"), true, 0.0);
+        } else {
+            e = stageEntry("active", parts.join(" · "), true, latency);
+        }
+        QVariantMap f;
+        f["suppressor"] = ran(ChainStage::Suppressor);
+        f["gate"] = ran(ChainStage::Gate);
+        e["features"] = f;
+        stages["noise"] = e;
+    }
+
+    // Stabilizer.
+    {
+        const bool stageOn = on(ParamId::StabilizerEnabled);
+        stages["stabilizer"] = !stageOn   ? stageEntry("bypassed", QStringLiteral("Off"), false, 0.0)
+                               : !running ? stageEntry(standby, engineOff, true, 0.0)
+                                          : stageEntry("active", QStringLiteral("Level and tone held steady"), true, 0.0);
+    }
+
+    // Voice effects: equalizer, compressor and voice character, in the configured order.
+    {
+        const bool stageOn = on(ParamId::EffectsEnabled);
+        static const QMap<QString, QString> names{{"eq", "EQ"}, {"compressor", "Compressor"}, {"pitch", "Voice character"}};
+        QStringList parts;
+        for (EffectSlot slot : params_.effectOrder()) {
+            const bool r = slot == EffectSlot::Equalizer    ? ran(ChainStage::Equalizer)
+                           : slot == EffectSlot::Compressor ? ran(ChainStage::Compressor)
+                                                            : ran(ChainStage::Pitch);
+            if (r) {
+                parts << names.value(QString::fromLatin1(effectSlotKey(slot)));
+            }
+        }
+        QVariantMap e;
+        const double latency = ms(m.pitchLatencySamples.load(std::memory_order_relaxed));
+        if (!stageOn) {
+            e = stageEntry("bypassed", QStringLiteral("Off - settings kept"), false, 0.0);
+        } else if (!running) {
+            e = stageEntry(standby, engineOff, true, 0.0);
+        } else if (parts.isEmpty()) {
+            e = stageEntry("idle", QStringLiteral("No effect changes your voice"), true, 0.0);
+        } else {
+            e = stageEntry("active", parts.join(QStringLiteral(" → ")), true, latency);
+        }
+        QVariantMap f;
+        f["eq"] = ran(ChainStage::Equalizer);
+        f["compressor"] = ran(ChainStage::Compressor);
+        f["pitch"] = ran(ChainStage::Pitch);
+        e["features"] = f;
+        stages["effects"] = e;
+    }
+
+    // Output: volume, mute, limiter, then the final protection that always runs.
+    {
+        QStringList parts;
+        if (on(ParamId::MasterMute)) {
+            parts << QStringLiteral("Muted");
+        }
+        parts << (ran(ChainStage::Limiter) ? QStringLiteral("Limiter") : QStringLiteral("Limiter off (clip guard on)"));
+        QVariantMap e = running ? stageEntry("active", parts.join(" · "), true, 0.0) : stageEntry(standby, engineOff, true, 0.0);
+        QVariantMap f;
+        f["limiter"] = ran(ChainStage::Limiter);
+        e["features"] = f;
+        stages["output"] = e;
+    }
+
+    if (stages != stages_) {
+        stages_ = stages;
+        emit stagesChanged();
+    }
+}
+
 // ---- Diagnostics ------------------------------------------------------------------------------
 
 void EngineController::runVirtualCableTest() {
@@ -1752,10 +2072,36 @@ QString EngineController::diagnosticsReport() const {
                  .arg(i.output.periodMs)
                  .arg(i.outputTargetMs)
                  .arg(qs(i.outputError));
+    lines << QStringLiteral("Performance profile: %1, voice preset: %2%3")
+                 .arg(performanceMode(), activePreset(), presetModified_ ? QStringLiteral(" (adjusted)") : QString());
+    for (const char* key : {"input", "isolation", "noise", "stabilizer", "effects", "output"}) {
+        const QVariantMap st = stages_.value(QLatin1String(key)).toMap();
+        lines << QStringLiteral("Stage %1: %2 - %3")
+                     .arg(QLatin1String(key), st.value("label").toString(), st.value("detail").toString());
+    }
     for (auto it = stats_.cbegin(); it != stats_.cend(); ++it) {
         lines << QStringLiteral("%1: %2").arg(it.key(), it.value().toString());
     }
     return lines.join('\n');
+}
+
+QString EngineController::saveDiagnosticsReport() {
+    // Next to the log (the folder "Open log folder" shows), never anywhere else. Settings and counters only.
+    const QFileInfo log(logFilePath());
+    const QString path = log.absolutePath() + QStringLiteral("/diagnostics-") +
+                         QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")) + QStringLiteral(".txt");
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        logWarning("Could not write diagnostics: " + file.errorString().toStdString());
+        return {};
+    }
+    file.write(diagnosticsReport().toUtf8());
+    if (!file.commit()) {
+        logWarning("Could not write diagnostics: " + file.errorString().toStdString());
+        return {};
+    }
+    logInfo("Diagnostics saved: " + path.toStdString());
+    return QDir::toNativeSeparators(path);
 }
 
 QVariantMap EngineController::buildHardwareMap() const {

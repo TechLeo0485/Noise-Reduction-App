@@ -158,3 +158,57 @@ TEST(SettingsStore, ParamsApplyToEngine) {
     s.captureParams(p);
     EXPECT_FLOAT_EQ(s.params[static_cast<std::size_t>(ParamId::TrebleDb)], 4.0f);
 }
+
+TEST(SettingsStore, NewSettingsRoundTrip) {
+    AppSettings s;
+    EXPECT_EQ(s.hotkeyProcessing, AppSettings::kDefaultHotkeyProcessing);
+    EXPECT_FALSE(s.sidebarCollapsed);
+    s.hotkeyProcessing = "Ctrl+Alt+F9";
+    s.sidebarCollapsed = true;
+    s.performanceMode = "minimal";
+    s.params[static_cast<std::size_t>(ParamId::NoiseRemovalEnabled)] = 0.0f;
+    s.params[static_cast<std::size_t>(ParamId::EffectsEnabled)] = 0.0f;
+    s.params[static_cast<std::size_t>(ParamId::EqEnabled)] = 0.0f;
+    AppSettings loaded;
+    ASSERT_TRUE(SettingsStore::fromJson(SettingsStore::toJson(s), loaded));
+    EXPECT_EQ(loaded.hotkeyProcessing, "Ctrl+Alt+F9");
+    EXPECT_TRUE(loaded.sidebarCollapsed);
+    EXPECT_EQ(loaded.performanceMode, "minimal");
+    EXPECT_FLOAT_EQ(loaded.params[static_cast<std::size_t>(ParamId::NoiseRemovalEnabled)], 0.0f);
+    EXPECT_FLOAT_EQ(loaded.params[static_cast<std::size_t>(ParamId::EffectsEnabled)], 0.0f);
+    EXPECT_FLOAT_EQ(loaded.params[static_cast<std::size_t>(ParamId::EqEnabled)], 0.0f);
+}
+
+TEST(SettingsStore, MigratesSettingsOfEarlierVersions) {
+    // A file as v1.1.2 wrote it: no stage switches, no processing shortcut or sidebar choice, the old profile key.
+    const QByteArray json = R"({
+        "version": 1,
+        "params": { "suppressionEnabled": 1, "gateEnabled": 0, "bassDb": 3, "isolationEnabled": 1 },
+        "performanceMode": "maximumNoiseReduction",
+        "hotkeyShowWindow": "Ctrl+Alt+F1",
+        "hotkeyMute": "",
+        "customVoices": [ { "name": "Mine", "depthSt": -2, "bodySt": 1, "presenceDb": 3 } ],
+        "activePreset": "Gaming"
+    })";
+    AppSettings s;
+    ASSERT_TRUE(SettingsStore::fromJson(json, s));
+    // Everything that was set is kept...
+    EXPECT_FLOAT_EQ(s.params[static_cast<std::size_t>(ParamId::SuppressionEnabled)], 1.0f);
+    EXPECT_FLOAT_EQ(s.params[static_cast<std::size_t>(ParamId::GateEnabled)], 0.0f);
+    EXPECT_FLOAT_EQ(s.params[static_cast<std::size_t>(ParamId::BassDb)], 3.0f);
+    EXPECT_FLOAT_EQ(s.params[static_cast<std::size_t>(ParamId::IsolationEnabled)], 1.0f);
+    EXPECT_EQ(s.hotkeyShowWindow, "Ctrl+Alt+F1");
+    EXPECT_EQ(s.hotkeyMute, "");
+    ASSERT_EQ(s.customVoices.size(), 1u);
+    EXPECT_EQ(s.customVoices[0].name, "Mine");
+    EXPECT_EQ(s.activePreset, "Gaming");
+    // ...the renamed profile is found under its new key, and the new switches start on, so nothing that ran stops.
+    EXPECT_EQ(s.performanceMode, "maximumQuality");
+    EXPECT_FLOAT_EQ(s.params[static_cast<std::size_t>(ParamId::NoiseRemovalEnabled)], 1.0f);
+    EXPECT_FLOAT_EQ(s.params[static_cast<std::size_t>(ParamId::EffectsEnabled)], 1.0f);
+    EXPECT_FLOAT_EQ(s.params[static_cast<std::size_t>(ParamId::EqEnabled)], 1.0f);
+    EXPECT_EQ(s.hotkeyProcessing, AppSettings::kDefaultHotkeyProcessing);
+    EXPECT_FALSE(s.sidebarCollapsed);
+    // The file stays readable by v1.1.2: same version number, the old keys unchanged.
+    EXPECT_EQ(AppSettings::kCurrentVersion, 1);
+}

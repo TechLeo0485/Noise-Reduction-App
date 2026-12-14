@@ -62,7 +62,7 @@ void PitchShifter::configure(bool enabled, float semitones, float bodySemitones,
 }
 
 void PitchShifter::updateParameters(const EngineParameters& p) noexcept {
-    configure(p.getBool(ParamId::PitchEnabled), p.get(ParamId::PitchSemitones), p.get(ParamId::PitchBodySt),
+    configure(voiceCharacterActive(p), p.get(ParamId::PitchSemitones), p.get(ParamId::PitchBodySt),
               p.get(ParamId::PitchPresenceDb));
 }
 

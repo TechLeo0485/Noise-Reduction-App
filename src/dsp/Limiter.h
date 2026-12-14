@@ -18,6 +18,8 @@ public:
 
     void configure(bool enabled, float ceilingDb, float releaseMs) noexcept;
     [[nodiscard]] float currentGainReductionDb() const noexcept { return lastGainReductionDb_; }
+    // On, or still releasing a reduction after being switched off.
+    [[nodiscard]] bool processing() const noexcept { return enabled_ || envelope_ > ceiling_; }
 
 private:
     float sampleRate_ = 48000.0f;

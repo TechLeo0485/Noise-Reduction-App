@@ -17,7 +17,7 @@ namespace vs {
 class EngineController;
 
 // System-wide keyboard shortcuts (RegisterHotKey): show / hide the window, mute / unmute the microphone, switch
-// to the next voice and turn the voice effects off / on. They work
+// to the next voice, turn the voice effects off / on and turn all processing off / on. They work
 // while another app has the focus and while the window is hidden in the tray. The keys are stored in the
 // settings (EngineController::hotkey()); the Setup page changes them by capturing the next key press.
 class GlobalHotkeys : public QObject, public QAbstractNativeEventFilter {
@@ -48,6 +48,8 @@ public:
     Q_INVOKABLE void cancelCapture();
     Q_INVOKABLE void clear(const QString& action);
     Q_INVOKABLE void restoreDefault(const QString& action);
+    // Every shortcut back to its default keys.
+    Q_INVOKABLE void restoreAllDefaults();
 
     bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) override;
 
@@ -76,7 +78,7 @@ private:
     QQuickWindow* window_ = nullptr;
     void* hwnd_ = nullptr;
     std::function<void()> toggleWindow_;
-    std::array<Action, 4> actions_;
+    std::array<Action, 5> actions_;
     QString capturing_;
     QString message_;
 };

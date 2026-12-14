@@ -35,7 +35,7 @@ void NoiseGate::configure(bool enabled, float thresholdDb, float rangeDb, float 
 }
 
 void NoiseGate::updateParameters(const EngineParameters& p) noexcept {
-    configure(p.getBool(ParamId::GateEnabled), p.get(ParamId::GateThresholdDb), p.get(ParamId::GateRangeDb),
+    configure(gateActive(p), p.get(ParamId::GateThresholdDb), p.get(ParamId::GateRangeDb),
               p.get(ParamId::GateRatio), p.get(ParamId::GateAttackMs), p.get(ParamId::GateHoldMs),
               p.get(ParamId::GateReleaseMs), p.getBool(ParamId::GateUseVad));
 }

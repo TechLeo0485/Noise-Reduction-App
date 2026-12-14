@@ -26,6 +26,8 @@ public:
                    float holdMs, float releaseMs, bool useVad) noexcept;
 
     [[nodiscard]] float currentGainDb() const noexcept { return gainDb_; }
+    // On, or still gliding back to unity after being switched off.
+    [[nodiscard]] bool processing() const noexcept { return enabled_ || gainDb_ < -0.01f; }
 
 private:
     static constexpr std::size_t kSubBlock = 16;

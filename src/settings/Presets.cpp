@@ -13,8 +13,11 @@ bool isPresetScoped(ParamId id) noexcept {
     // Strict isolation is a privacy control, not a sound setting: a preset must never switch it off.
     // The voice character (depth, body, presence) is the user's own voice and has its own looks, so
     // switching between room/noise presets keeps it. The voice stabilizer is a general choice, not a sound.
+    // The stage switches (noise removal, voice effects) are resource choices that belong to the performance profile,
+    // not sounds: a preset leaves them as they are, so it never switches on work the user switched off.
     return id != ParamId::InputGainDb && id != ParamId::MasterMute && id != ParamId::MonitorGainDb &&
-           id != ParamId::IsolationEnabled && id != ParamId::StabilizerEnabled && !isVoiceCharacterParam(id);
+           id != ParamId::IsolationEnabled && id != ParamId::StabilizerEnabled && id != ParamId::NoiseRemovalEnabled &&
+           id != ParamId::EffectsEnabled && !isVoiceCharacterParam(id);
 }
 
 const std::vector<Preset>& builtInPresets() {
@@ -195,36 +198,83 @@ const VoiceLook* matchVoiceLook(const EngineParameters& params) {
 }
 
 const std::vector<PerformanceProfile>& performanceProfiles() {
+    using P = ParamId;
     static const std::vector<PerformanceProfile> profiles = {
-        {PerformanceMode::UltraLowLatency, "ultraLowLatency", "Ultra-Low Latency",
-         "Smallest device buffers (IAudioClient3 where supported), minimal jitter buffer, RNNoise, "
-         "no compressor or pitch. Most sensitive to CPU spikes.",
-         BufferMode::LowLatency, 6.0,
-         {{ParamId::SuppressionMode, kRNNoise}, {ParamId::CompressorEnabled, 0.f}, {ParamId::PitchEnabled, 0.f}}},
-        {PerformanceMode::Balanced, "balanced", "Balanced",
-         "Default engine period, RNNoise, gate and light compression. Recommended.",
+        {PerformanceMode::Minimal, "minimal", "Minimal",
+         "Only sends your microphone to the virtual microphone: noise removal, stabilizer, voice effects and the "
+         "click remover are off. The lowest CPU use.",
          BufferMode::Default, 12.0,
-         {{ParamId::SuppressionMode, kRNNoise}, {ParamId::GateEnabled, 1.f}, {ParamId::CompressorEnabled, 1.f}}},
-        {PerformanceMode::MaximumNoiseReduction, "maximumNoiseReduction", "Maximum Noise Reduction",
-         "Full-strength suppression and a deeper gate with a larger safety buffer (+latency). "
-         "The Advanced AI engine is not part of this build, so RNNoise is used.",
+         {{P::NoiseRemovalEnabled, 0.f}, {P::StabilizerEnabled, 0.f}, {P::EffectsEnabled, 0.f},
+          {P::ClickRemovalEnabled, 0.f}},
+         true},
+        {PerformanceMode::LowResource, "lowResource", "Low Resource",
+         "Simple (DSP) noise removal and the stabilizer; voice effects off. For older or busy computers.",
+         BufferMode::Default, 12.0,
+         {{P::NoiseRemovalEnabled, 1.f}, {P::SuppressionMode, static_cast<float>(SuppressionMode::DspOnly)},
+          {P::StabilizerEnabled, 1.f}, {P::EffectsEnabled, 0.f}, {P::ClickRemovalEnabled, 0.f}},
+         true},
+        {PerformanceMode::Balanced, "balanced", "Balanced",
+         "AI noise removal (RNNoise), stabilizer and voice effects at the normal buffer. Recommended.",
+         BufferMode::Default, 12.0,
+         {{P::NoiseRemovalEnabled, 1.f}, {P::SuppressionMode, kRNNoise}, {P::StabilizerEnabled, 1.f},
+          {P::EffectsEnabled, 1.f}}},
+        {PerformanceMode::MaximumQuality, "maximumQuality", "Maximum Quality",
+         "Everything you switched on, with AI noise removal and a larger safety buffer against dropouts (+8 ms). "
+         "Voice isolation runs with the model you chose.",
          BufferMode::Default, 20.0,
-         {{ParamId::SuppressionMode, kRNNoise},
-          {ParamId::SuppressionStrength, 100.f},
-          {ParamId::GateRangeDb, 50.f},
-          {ParamId::GateRatio, 8.f}}},
-        {PerformanceMode::Custom, "custom", "Custom", "Manual control of every setting.", BufferMode::Default, 12.0, {}},
+         {{P::NoiseRemovalEnabled, 1.f}, {P::SuppressionMode, kRNNoise}, {P::StabilizerEnabled, 1.f},
+          {P::EffectsEnabled, 1.f}}},
+        {PerformanceMode::UltraLowLatency, "ultraLowLatency", "Ultra-Low Latency",
+         "Smallest device buffers (IAudioClient3 where supported) and no click remover (8 ms). Most sensitive to "
+         "CPU spikes; voice effects still add their own delay when used.",
+         BufferMode::LowLatency, 6.0,
+         {{P::NoiseRemovalEnabled, 1.f}, {P::SuppressionMode, kRNNoise}, {P::ClickRemovalEnabled, 0.f}}},
+        {PerformanceMode::Custom, "custom", "Custom", "Your own combination of stages and buffers.",
+         BufferMode::Default, 12.0, {}},
     };
     return profiles;
 }
 
-const PerformanceProfile* findPerformanceProfile(const std::string& key) {
+std::string canonicalPerformanceKey(const std::string& key) {
+    if (key == "maximumNoiseReduction") { // 1.x name
+        return "maximumQuality";
+    }
     for (const PerformanceProfile& p : performanceProfiles()) {
         if (key == p.key) {
+            return key;
+        }
+    }
+    return "custom";
+}
+
+const PerformanceProfile* findPerformanceProfile(const std::string& key) {
+    const std::string canonical = key == "maximumNoiseReduction" ? std::string("maximumQuality") : key;
+    for (const PerformanceProfile& p : performanceProfiles()) {
+        if (canonical == p.key) {
             return &p;
         }
     }
     return nullptr;
+}
+
+bool profileMatches(const PerformanceProfile& profile, const EngineParameters& params) {
+    for (const auto& [id, value] : profile.values) {
+        if (std::fabs(params.get(id) - clampParam(id, value)) > 1e-4f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isProfileControlled(ParamId id) noexcept {
+    for (const PerformanceProfile& p : performanceProfiles()) {
+        for (const auto& [pid, value] : p.values) {
+            if (pid == id) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 } // namespace vs

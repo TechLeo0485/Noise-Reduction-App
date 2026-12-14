@@ -58,6 +58,11 @@ constexpr std::array<ParamSpec, kParamCount> kSpecs{{
     {ParamId::StabilizerEnabled, "stabilizerEnabled", "Steady voice at any distance", K::Bool, 0.f, 1.f, 1.f, 1.f, ""},
 
     {ParamId::ClickRemovalEnabled, "clickRemovalEnabled", "Remove clicks and taps", K::Bool, 0.f, 1.f, 0.f, 1.f, ""},
+
+    {ParamId::EqEnabled, "eqEnabled", "Equalizer", K::Bool, 0.f, 1.f, 1.f, 1.f, ""},
+
+    {ParamId::NoiseRemovalEnabled, "noiseRemovalEnabled", "Noise removal", K::Bool, 0.f, 1.f, 1.f, 1.f, ""},
+    {ParamId::EffectsEnabled, "effectsEnabled", "Voice effects", K::Bool, 0.f, 1.f, 1.f, 1.f, ""},
 }};
 
 constexpr bool specsAreOrdered() {
@@ -119,6 +124,26 @@ float clampParam(ParamId id, float value) noexcept {
         value = std::round(value);
     }
     return value;
+}
+
+bool suppressorActive(const EngineParameters& p) noexcept {
+    return p.getBool(ParamId::NoiseRemovalEnabled) && p.getBool(ParamId::SuppressionEnabled);
+}
+
+bool gateActive(const EngineParameters& p) noexcept {
+    return p.getBool(ParamId::NoiseRemovalEnabled) && p.getBool(ParamId::GateEnabled);
+}
+
+bool equalizerActive(const EngineParameters& p) noexcept {
+    return p.getBool(ParamId::EffectsEnabled) && p.getBool(ParamId::EqEnabled);
+}
+
+bool compressorActive(const EngineParameters& p) noexcept {
+    return p.getBool(ParamId::EffectsEnabled) && p.getBool(ParamId::CompressorEnabled);
+}
+
+bool voiceCharacterActive(const EngineParameters& p) noexcept {
+    return p.getBool(ParamId::EffectsEnabled) && p.getBool(ParamId::PitchEnabled);
 }
 
 EffectOrder defaultEffectOrder() noexcept {

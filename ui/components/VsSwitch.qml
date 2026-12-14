@@ -10,6 +10,7 @@ RowLayout {
     property string label
     property string description
     property bool checked: false
+    property string accessibleName: label
     signal toggled(bool checked)
 
     Layout.fillWidth: true
@@ -17,6 +18,7 @@ RowLayout {
     opacity: enabled ? 1.0 : 0.45
 
     ColumnLayout {
+        visible: root.label !== "" || root.description !== ""
         Layout.fillWidth: true
         spacing: 2
         Text {
@@ -51,6 +53,8 @@ RowLayout {
             checked = Qt.binding(() => root.checked)
         }
         padding: 0
+        focusPolicy: Qt.StrongFocus
+        Accessible.name: root.accessibleName
         // Basic-style Switch excludes the indicator from its implicit size, which made layouts
         // give it zero width and clip it at the card edge. Reserve the indicator's space.
         implicitWidth: 40
@@ -65,7 +69,8 @@ RowLayout {
             y: control.height / 2 - height / 2
             radius: 11
             color: control.checked ? Theme.accent : Theme.surfaceHover
-            border.color: control.checked ? Theme.accent : Theme.borderStrong
+            border.color: control.visualFocus ? Theme.accentHover : control.checked ? Theme.accent : Theme.borderStrong
+            border.width: control.visualFocus ? 2 : 1
             Behavior on color { ColorAnimation { duration: 120 } }
 
             Rectangle {

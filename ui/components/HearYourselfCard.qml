@@ -8,6 +8,7 @@ Card {
 
     readonly property string checkState: backend.voiceCheck.state !== undefined ? backend.voiceCheck.state : "idle"
     readonly property bool checkBusy: checkState === "recording" || checkState === "playing"
+    signal openPage(string key)        // e.g. "setup/devices" for the headphones link
 
     title: "Hear yourself"
     subtitle: "Use headphones, not speakers"
@@ -45,5 +46,9 @@ Card {
         description: "Hear yourself while you talk. Headphones are chosen in Setup."
         checked: backend.monitorEnabled
         onToggled: (value) => backend.monitorEnabled = value
+    }
+    LinkText {
+        text: "Choose headphones"
+        onClicked: root.openPage("setup/devices")
     }
 }

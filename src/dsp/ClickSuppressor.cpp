@@ -68,6 +68,9 @@ void ClickSuppressor::reset() noexcept {
     fifoRead_ = 0;
     fifoWrite_ = static_cast<std::size_t>(kLatencySamples);
     delayedOutput_ = enabled_;
+    idle_ = false;
+    warmup_ = 0;
+    fresh_ = true;
 }
 
 void ClickSuppressor::updateParameters(const EngineParameters& params) noexcept {
@@ -75,11 +78,34 @@ void ClickSuppressor::updateParameters(const EngineParameters& params) noexcept 
 }
 
 void ClickSuppressor::process(float* samples, std::size_t count) noexcept {
+    if (fresh_) {
+        // First block after a reset: no audio has played yet, so there is nothing to crossfade from. Start on the
+        // path the switch selects now (switched off before the first block: straight to the idle bypass).
+        fresh_ = false;
+        delayedOutput_ = enabled_;
+    }
+    if (!enabled_ && !delayedOutput_) {
+        // Off, and the output is already the dry input: true bypass. The analysis would only describe audio that is
+        // never used, so it stops; it starts again from a clean state when switched on.
+        idle_ = true;
+        return;
+    }
+    if (idle_) {
+        reset();                 // clean filters, look-ahead and FIFO (delayedOutput_ = enabled_)
+        fresh_ = false;          // audio was playing (the dry input): fade from it, below
+        delayedOutput_ = false;  // still on the dry path until the look-ahead holds real audio
+        warmup_ = kLatencySamples;
+    }
     while (count > 0) {
         const std::size_t n = std::min(count, dry_.size());
         std::copy(samples, samples + n, dry_.begin());
         run(samples, n); // samples now hold the processed, delayed signal
-        if (enabled_ != delayedOutput_) {
+        if (warmup_ > 0) {
+            // Priming after a restart: the delayed path still starts with the empty look-ahead. Keep the dry input;
+            // the next call crossfades to the processed path.
+            warmup_ -= static_cast<int>(std::min<std::size_t>(n, static_cast<std::size_t>(warmup_)));
+            std::copy(dry_.begin(), dry_.begin() + static_cast<std::ptrdiff_t>(n), samples);
+        } else if (enabled_ != delayedOutput_) {
             // Switched: crossfade from what was playing to the other path over this block.
             for (std::size_t i = 0; i < n; ++i) {
                 const float t = static_cast<float>(i + 1) / static_cast<float>(n);

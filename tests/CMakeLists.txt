@@ -16,6 +16,7 @@ add_executable(vs_unit_tests
     unit/test_voice_stabilizer.cpp
     unit/test_hardware.cpp
     unit/test_presets.cpp
+    unit/test_stage_bypass.cpp
     unit/test_stats.cpp
     audio/test_processing_chain.cpp
     audio/test_suppressors.cpp

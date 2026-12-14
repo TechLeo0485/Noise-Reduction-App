@@ -34,6 +34,8 @@ public:
     [[nodiscard]] int latencySamples() const noexcept override;
     // Latency while active (latencySamples() is 0 while bypassed); for delay budgets.
     [[nodiscard]] int activeLatencySamples() const noexcept { return latency_; }
+    // The shifter runs (warming up, audible or fading out). Off or nothing to change: nothing runs.
+    [[nodiscard]] bool processing() const noexcept { return active_; }
 
     void configure(bool enabled, float semitones, float bodySemitones = 0.0f, float presenceDb = 0.0f) noexcept;
 

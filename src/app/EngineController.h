@@ -5,6 +5,7 @@
 #include "core/Parameters.h"
 #include "devices/DeviceManager.h"
 #include "devices/VirtualMicDriver.h"
+#include "diagnostics/GpuUsage.h"
 #include "diagnostics/ProcessMetrics.h"
 #include "hardware/HardwareInfo.h"
 #include "settings/SettingsStore.h"
@@ -16,6 +17,7 @@
 #include <QVariantMap>
 
 #include <atomic>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -91,9 +93,17 @@ class EngineController : public QObject {
     Q_PROPERTY(QVariantMap cableTest READ cableTest NOTIFY cableTestChanged)
     Q_PROPERTY(QVariantMap voiceCheck READ voiceCheck NOTIFY voiceCheckChanged)
     Q_PROPERTY(QVariantMap isolation READ isolation NOTIFY isolationChanged)
+    // The processing stages in chain order (input, isolation, noise, stabilizer, effects, output), each with its real
+    // state as the engine runs it (not only what is switched on): {state, label, detail, on, latencyMs, features}.
+    // state: active | idle | bypassed | standby | loading | degraded | unavailable | error. See refreshStages().
+    Q_PROPERTY(QVariantMap stages READ stages NOTIFY stagesChanged)
 
     // Simple-mode support
     Q_PROPERTY(bool advancedUi READ advancedUi WRITE setAdvancedUi NOTIFY configChanged)
+    // The window is on screen. While it is hidden (tray) or minimized the meters update 4 times a second instead of
+    // 30: nothing draws them, and every update re-evaluates the QML bindings that read them.
+    Q_PROPERTY(bool uiVisible READ uiVisible WRITE setUiVisible NOTIFY uiVisibleChanged)
+    Q_PROPERTY(bool sidebarCollapsed READ sidebarCollapsed WRITE setSidebarCollapsed NOTIFY configChanged)
 
     // Background running
     Q_PROPERTY(bool trayAvailable READ trayAvailable NOTIFY configChanged)
@@ -174,7 +184,12 @@ public:
     [[nodiscard]] QVariantMap cableTest() const { return cableTest_; }
     [[nodiscard]] QVariantMap voiceCheck() const { return voiceCheck_; }
     [[nodiscard]] QVariantMap isolation() const { return isolation_; }
+    [[nodiscard]] QVariantMap stages() const { return stages_; }
     [[nodiscard]] bool advancedUi() const { return settings_.advancedUi; }
+    [[nodiscard]] bool uiVisible() const { return uiVisible_; }
+    [[nodiscard]] bool sidebarCollapsed() const { return settings_.sidebarCollapsed; }
+    void setSidebarCollapsed(bool collapsed);
+    void setUiVisible(bool visible);
     void setAdvancedUi(bool enabled);
     [[nodiscard]] bool trayAvailable() const { return trayAvailable_; }
     void setTrayAvailable(bool available);
@@ -209,7 +224,12 @@ public:
     Q_INVOKABLE void toggleVoiceEffects();                 // natural voice <-> the last voice
     Q_INVOKABLE void saveCustomPreset(const QString& name);
     Q_INVOKABLE void deleteCustomPreset(const QString& name);
-    Q_INVOKABLE void setPerformanceMode(const QString& key);
+    // Applies a performance profile. A profile meant to run without voice isolation switches it off only with
+    // disableIsolation (the UI asks the user first); otherwise isolation stays as it is.
+    Q_INVOKABLE void setPerformanceMode(const QString& key, bool disableIsolation = false);
+    // Every setting of one stage back to its default ("input", "noise", "stabilizer", "effects", "output"). The stage
+    // switch, the noise engine (a performance-profile choice), master mute and voice isolation are not touched.
+    Q_INVOKABLE void resetStage(const QString& stage);
     Q_INVOKABLE void moveEffect(int index, int delta);
     Q_INVOKABLE void restartEngine();
     Q_INVOKABLE void resetToDefaults();
@@ -238,6 +258,8 @@ public:
     Q_INVOKABLE void notifyHiddenToTray() { emit hiddenToTray(); }
     Q_INVOKABLE void openLogFolder();
     Q_INVOKABLE QString diagnosticsReport() const;
+    // Writes diagnosticsReport() to a text file in the log folder and returns its path ("" on failure).
+    Q_INVOKABLE QString saveDiagnosticsReport();
     // The user guide (docs/user-guide.md, compiled into the app) as Markdown.
     Q_INVOKABLE QString userGuide() const;
     Q_INVOKABLE void copyToClipboard(const QString& text);
@@ -254,6 +276,8 @@ signals:
     void cableTestChanged();
     void voiceCheckChanged();
     void isolationChanged();
+    void stagesChanged();
+    void uiVisibleChanged();
     void voiceLooksChanged();
     void hiddenToTray();
     void setupChanged();
@@ -275,6 +299,9 @@ private:
     void pollIsolation();
     void refreshIsolation();
     void refreshSetup();
+    void refreshStages();
+    // The stored profile becomes "custom" once a setting it controls no longer matches it.
+    void refreshPerformanceMode();
     [[nodiscard]] const AudioDeviceInfo* findDevice(const std::vector<AudioDeviceInfo>& list, const std::wstring& id) const;
     [[nodiscard]] const AudioDeviceInfo* suggestedMicrophone() const;
     // settings_.engine as the engine should run it (never a virtual device as "default microphone").
@@ -300,6 +327,9 @@ private:
     std::unique_ptr<EngineSupervisor> supervisor_;
     StatsCollector statsCollector_;
     ProcessMetrics processMetrics_;
+    GpuUsage gpuUsage_;
+    double gpuPercent_ = -1.0;
+    int gpuTicks_ = 0;
     HardwareInfo hardwareInfo_;
 
     std::vector<AudioDeviceInfo> inputDeviceInfos_;
@@ -317,12 +347,15 @@ private:
     QVariantMap cableTest_;
     QVariantMap voiceCheck_;
     QVariantMap isolation_;
+    QVariantMap stages_;
+    bool uiVisible_ = true;
     bool trayAvailable_ = false;
     QString enrollPhase_ = QStringLiteral("idle"); // idle | recording | processing
     QString enrollMessage_;
     std::uint64_t enrollSubmitRevision_ = 0;
     bool enrollAppend_ = false; // the recording in progress is added to the saved voice
     std::uint64_t isolationRevisionSeen_ = ~0ull;
+    std::deque<std::uint64_t> dropoutHistory_; // total dropouts at each stats tick (last minute)
     std::vector<float> isolationInferenceUs_; // recent chunk.onnx times (ring)
     std::size_t isolationInferenceNext_ = 0;
     int isolationHealthTicks_ = 0;

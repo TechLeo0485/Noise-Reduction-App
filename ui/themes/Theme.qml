@@ -25,9 +25,17 @@ QtObject {
     readonly property color dangerMuted: "#2E1619"
 
     // ---- Shape and type ----
-    readonly property int radius: 14
-    readonly property int radiusSmall: 10
-    readonly property int spacing: 16
+    readonly property int radius: 12
+    readonly property int radiusSmall: 8
+    readonly property int spacing: 14          // between cards
+    readonly property int cardPadding: 18
+    readonly property int pageMargin: 24       // left / right page padding
+    readonly property int controlHeight: 34
+    readonly property int iconSize: 15
+
+    // ---- Shell ----
+    readonly property int sidebarWidth: 176
+    readonly property int sidebarCollapsedWidth: 60
     readonly property string fontFamily: "Segoe UI"
     readonly property string monoFamily: "Consolas"
     readonly property string iconFont: "Segoe MDL2 Assets"
@@ -72,6 +80,26 @@ QtObject {
         if (c === danger) return dangerMuted
         if (c === accent) return accentMuted
         return surfaceRaised
+    }
+
+    // ---- Processing stage states (EngineController.stages) ----
+    // Each state has a colour, an icon (Segoe MDL2) and a label, so it never relies on colour alone.
+    function stageColor(state) {
+        if (state === "active") return success
+        if (state === "idle") return textSecondary
+        if (state === "loading" || state === "degraded") return warning
+        if (state === "error" || state === "unavailable") return danger
+        return textDisabled // bypassed, standby
+    }
+    function stageIcon(state) {
+        if (state === "active") return ""      // check
+        if (state === "idle") return ""        // circle
+        if (state === "loading") return ""     // sync
+        if (state === "degraded") return ""    // warning
+        if (state === "error") return ""       // error badge
+        if (state === "unavailable") return "" // blocked
+        if (state === "standby") return ""     // pause
+        return ""                               // power (bypassed)
     }
 
     function fmt(value, decimals, unit) {

@@ -190,8 +190,14 @@ TEST(ClickSuppressor, ReadsItsSwitchFromTheParameters) {
     std::vector<float> x(kFrame, 0.1f);
     c.process(x.data(), kFrame);
     EXPECT_EQ(c.latencySamples(), 0);
+    EXPECT_FALSE(c.processing()); // off from the start: idle bypass, no analysis
     p.set(ParamId::ClickRemovalEnabled, 1.0f);
     c.updateParameters(p);
     c.process(x.data(), kFrame);
+    // Switched on from idle: the first block primes the look-ahead on the dry signal (no delay yet)...
+    EXPECT_TRUE(c.processing());
+    EXPECT_EQ(c.latencySamples(), 0);
+    c.process(x.data(), kFrame);
+    // ...the next one fades to the delayed path.
     EXPECT_EQ(c.latencySamples(), ClickSuppressor::kLatencySamples);
 }

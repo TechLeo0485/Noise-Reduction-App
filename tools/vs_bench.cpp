@@ -33,8 +33,19 @@ constexpr int kRate = VoiceProcessingChain::kSampleRate;
 
 struct Mode {
     const char* name;
-    void (*configure)(EngineParameters&);
+    // false: this build lacks a parameter the mode needs (e.g. comparing against an earlier version)
+    bool (*configure)(EngineParameters&);
 };
+
+// Sets a parameter by its key if this build has it.
+bool setKey(EngineParameters& p, const char* key, float value) {
+    const ParamSpec* spec = findParam(key);
+    if (spec == nullptr) {
+        return false;
+    }
+    p.set(spec->id, value);
+    return true;
+}
 
 void base(EngineParameters& p) {
     p.resetToDefaults();
@@ -43,22 +54,49 @@ void base(EngineParameters& p) {
     p.set(ParamId::HighPassEnabled, 0);
 }
 
+void combined(EngineParameters& p) {
+    p.resetToDefaults();
+    p.set(ParamId::SuppressionMode, 1);
+    p.set(ParamId::ClarityDb, 2);
+    p.set(ParamId::BassDb, 1);
+}
+
+void combinedPitch(EngineParameters& p) {
+    p.resetToDefaults();
+    p.set(ParamId::SuppressionMode, 1);
+    p.set(ParamId::PitchEnabled, 1);
+    p.set(ParamId::PitchSemitones, 3);
+}
+
+// Everything optional off, as the Minimal profile leaves it (the limiter and the final protection stay on).
+// Earlier versions have no stage switches: there the same result needs every feature switched off one by one.
+void minimal(EngineParameters& p) {
+    p.resetToDefaults();
+    p.set(ParamId::SuppressionEnabled, 0);
+    p.set(ParamId::GateEnabled, 0);
+    p.set(ParamId::HighPassEnabled, 0);
+    p.set(ParamId::CompressorEnabled, 0);
+    p.set(ParamId::StabilizerEnabled, 0);
+    p.set(ParamId::ClickRemovalEnabled, 0);
+    p.set(ParamId::PitchEnabled, 0);
+    setKey(p, "noiseRemovalEnabled", 0);
+    setKey(p, "effectsEnabled", 0);
+}
+
 const Mode kModes[] = {
-    {"passthrough", [](EngineParameters& p) { base(p); p.set(ParamId::SuppressionEnabled, 0); }},
-    {"gate", [](EngineParameters& p) { base(p); p.set(ParamId::SuppressionEnabled, 0); p.set(ParamId::GateEnabled, 1); }},
-    {"dsp", [](EngineParameters& p) { base(p); p.set(ParamId::SuppressionMode, 0); }},
-    {"rnnoise", [](EngineParameters& p) { base(p); p.set(ParamId::SuppressionMode, 1); }},
-    {"combined", [](EngineParameters& p) {
-         p.resetToDefaults();
-         p.set(ParamId::SuppressionMode, 1);
-         p.set(ParamId::ClarityDb, 2);
-         p.set(ParamId::BassDb, 1);
-     }},
-    {"combined+pitch", [](EngineParameters& p) {
-         p.resetToDefaults();
-         p.set(ParamId::SuppressionMode, 1);
-         p.set(ParamId::PitchEnabled, 1);
-         p.set(ParamId::PitchSemitones, 3);
+    {"passthrough", [](EngineParameters& p) { base(p); p.set(ParamId::SuppressionEnabled, 0); return true; }},
+    {"gate", [](EngineParameters& p) { base(p); p.set(ParamId::SuppressionEnabled, 0); p.set(ParamId::GateEnabled, 1); return true; }},
+    {"dsp", [](EngineParameters& p) { base(p); p.set(ParamId::SuppressionMode, 0); return true; }},
+    {"rnnoise", [](EngineParameters& p) { base(p); p.set(ParamId::SuppressionMode, 1); return true; }},
+    {"combined", [](EngineParameters& p) { combined(p); return true; }},
+    {"combined+pitch", [](EngineParameters& p) { combinedPitch(p); return true; }},
+    {"minimal", [](EngineParameters& p) { minimal(p); return true; }},
+    // The stage switches: everything stays configured as in "combined(+pitch)", only the stage is switched off.
+    {"comb,noise off", [](EngineParameters& p) { combined(p); return setKey(p, "noiseRemovalEnabled", 0); }},
+    {"comb+p,fx off", [](EngineParameters& p) { combinedPitch(p); return setKey(p, "effectsEnabled", 0); }},
+    {"comb+p,both off", [](EngineParameters& p) {
+         combinedPitch(p);
+         return setKey(p, "noiseRemovalEnabled", 0) && setKey(p, "effectsEnabled", 0);
      }},
 };
 
@@ -115,7 +153,6 @@ RunResult run(const Mode& mode, const std::vector<float>& input, const std::vect
 
     double inNoise = 0, outNoise = 0, inVoice = 0, outVoice = 0;
     float frame[kFrame];
-    const int latency = mode.name[0] == 'r' || mode.name[0] == 'c' ? static_cast<int>(kFrame) : 0;
     for (std::size_t off = 0; off + kFrame <= input.size(); off += kFrame) {
         std::copy(input.begin() + static_cast<std::ptrdiff_t>(off), input.begin() + static_cast<std::ptrdiff_t>(off + kFrame), frame);
         const std::int64_t t0 = HighResClock::now();
@@ -125,8 +162,9 @@ RunResult run(const Mode& mode, const std::vector<float>& input, const std::vect
             std::copy(frame, frame + kFrame, output->begin() + static_cast<std::ptrdiff_t>(off));
         }
         if (voiced && off >= kFrame * 100) { // skip 1 s of adaptation
+            const std::size_t latency = static_cast<std::size_t>(std::max(0, diag.algorithmicLatencySamples));
             for (std::size_t i = 0; i < kFrame; ++i) {
-                const std::size_t src = off + i >= static_cast<std::size_t>(latency) ? off + i - latency : 0;
+                const std::size_t src = off + i >= latency ? off + i - latency : 0;
                 const double a = input[src] * input[src];
                 const double b = static_cast<double>(frame[i]) * frame[i];
                 if ((*voiced)[src]) {
@@ -201,6 +239,10 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(outDir);
         tools::writeWavFloatMono((std::filesystem::path(outDir) / "original.wav").string(), input, kRate);
         for (const Mode& m : kModes) {
+            EngineParameters check;
+            if (!m.configure(check)) {
+                continue;
+            }
             std::vector<float> out;
             const RunResult r = run(m, input, nullptr, &out);
             const auto path = (std::filesystem::path(outDir) / (std::string(m.name) + ".wav")).string();
@@ -217,6 +259,11 @@ int main(int argc, char** argv) {
     std::printf("%-16s %9s %9s %9s %9s %9s %8s %12s %12s\n", "mode", "avg us", "p50 us", "p95 us", "p99 us", "max us",
                 "RT load", "noise red.", "voice chg");
     for (const Mode& m : kModes) {
+        EngineParameters check;
+        if (!m.configure(check)) {
+            std::printf("%-16s (not in this build)\n", m.name);
+            continue;
+        }
         const RunResult r = run(m, signal, &voiced, nullptr);
         std::printf("%-16s %9.1f %9.1f %9.1f %9.1f %9.1f %7.2f%% %9.1f dB %9.1f dB\n", m.name, r.timing.average, r.timing.p50,
                     r.timing.p95, r.timing.p99, r.timing.max, r.timing.average / 10000.0 * 100.0, r.noiseReductionDb,

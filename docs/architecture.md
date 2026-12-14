@@ -39,10 +39,10 @@ Source layout:
 | `src/audio/monitoring` | lock-free metrics, percentile statistics | no |
 | `src/devices` | endpoint enumeration and notifications | no |
 | `src/hardware` | CPU (CPUID) / GPU (DXGI) detection, backend list | no |
-| `src/diagnostics` | logger, process metrics, loopback latency tester | no |
+| `src/diagnostics` | logger, process metrics (CPU, memory, GPU via PDH counters), loopback latency tester | no |
 | `src/settings` | presets/performance profiles (no Qt); JSON settings store (Qt Core) | partly |
 | `src/app` | `main.cpp`, `EngineController`, crash handler | yes |
-| `ui/` | QML theme, components, screens | yes |
+| `ui/` | QML theme, components, screens (`screens/voice/` and `screens/setup/` hold the tabs) | yes |
 | `tools/` | `vs_bench`, `vs_latency`, `vs_soak` | no |
 
 The audio engine (`vs_core`) has no Qt dependency. It is linked unchanged by the app, the CLI
@@ -52,7 +52,7 @@ tools and the tests.
 
 | Thread | Priority | May block? | Responsibilities |
 |---|---|---|---|
-| UI | normal | yes | QML, timers polling metrics (30 Hz meters, 2 Hz stats), settings save |
+| UI | normal | yes | QML, timers polling metrics (30 Hz meters, 4 Hz while the window is hidden or minimised; 2 Hz stats), settings save |
 | Supervisor | normal | yes | WASAPI init, restarts, recovery, health checks every 100 ms |
 | Capture | MMCSS Pro Audio | **no** | packet read, conversion, resampling, framing, processing, ring push |
 | Render (×1–2) | MMCSS Pro Audio | **no** | ring pop, drift-compensated resampling, conversion, device write |
@@ -100,19 +100,57 @@ are reconfigured or destroyed (`AudioEngine::stop()` stops capture first, then r
    validation and the engine all use the same table, so they cannot disagree.
 8. **Honest reporting.** Unavailable backends are listed but disabled with a reason.
    Latency components that cannot be measured are labelled as estimates.
+9. **Stage switches are parameters, bypass is in the processors.** `NoiseRemovalEnabled` and `EffectsEnabled` sit
+   above the feature switches (`SuppressionEnabled`, `GateEnabled`, `EqEnabled`, `CompressorEnabled`,
+   `PitchEnabled`); the helpers in `Parameters.h` (`suppressorActive()`, `gateActive()`, ...) combine them. Switching
+   a stage off never changes a feature setting, so everything comes back as it was. Each processor crossfades over
+   one block when switched and then does no work at all (see [audio-pipeline.md](audio-pipeline.md#stage-switches-and-bypass)).
+   The chain reports which processors actually ran per frame (`FrameDiagnostics::activeStages`); the UI's stage
+   states come from that, not from the switches.
+10. **Performance profiles are separate from voice presets.** A preset (`Preset`) is how you sound and never touches
+    the stage switches or isolation (`isPresetScoped()`); a profile (`PerformanceProfile`) sets only stage switches,
+    engine choices and buffers. A manual change of a profile-controlled parameter switches the profile to *Custom*
+    (`profileMatches()`). Profiles meant to run without isolation carry `disablesIsolation`; isolation is a privacy
+    control, so `setPerformanceMode()` turns it off only when the UI has asked and the user confirmed.
 
-## 4. Extension points
+## 4. User interface
+
+```
+ Main.qml ── sidebar (Home / Voice / Setup, Help & Support, Processing, Mute, Collapse)
+          ── header (page title, Delay and engine state pills), warning banner
+          └─ StackLayout
+               ├─ HomeScreen      one dashboard, no tabs (status, meters, QuickStageRows, profile, voice, test,
+               │                  devices, MetricTiles)
+               ├─ VoiceScreen     InnerTabBar (chain mode) + StackLayout of voice/*Tab.qml in chain order
+               ├─ SetupScreen     InnerTabBar + StackLayout of setup/*Tab.qml
+               └─ HelpScreen      the user guide (docs/user-guide.md, compiled in)
+```
+
+- `Main.showPage("voice/noise")` opens a page and a tab. Keys of earlier versions (`cleanup`, `isolation`) are mapped
+  to their new tabs.
+- `EngineController.stages` is the single source of stage state for the UI: per stage `{state, label, detail, on,
+  latencyMs, features}`, with `state` one of active, idle, bypassed, standby, loading, degraded, unavailable, error.
+  `StageStatus`, `StageHeader`, `QuickStageRow` and `InnerTabBar` all read it.
+- Every control writes the same engine parameter (`backend.setParam`) wherever it appears, so Home and the Voice
+  tabs cannot disagree.
+- Shared building blocks: `Card` (`contentSpacing` for dense layouts), `StageHeader` (switch, status, delay chip,
+  reset with confirmation, bypass notice), `ConfirmDialog` (optional third choice), `ProfileSwitcher` (asks before a
+  profile turns isolation off), `MetricTile` (measured vs. estimate), `ToolTipArea`.
+- Home switches to a denser layout below 800 px of page height so it fits without scrolling at 1280 × 720 and above.
+
+## 5. Extension points
 
 - **New noise suppressor / AI model:** implement `INoiseSuppressionProcessor` (480-sample
   frames at 48 kHz, RT-safe `processFrame`). Load/validate it outside the audio threads and
   register it in `VoiceProcessingChain`. WASAPI code is untouched.
 - **New effect:** implement `IAudioProcessor`, add parameters to the registry, add an
-  `EffectSlot`.
+  `EffectSlot`. Gate it with the stage switch (an `...Active()` helper in `Parameters.h`), give it a `processing()`
+  accessor and a `ChainStage` bit, and crossfade when it switches.
 - **New hardware backend:** add a `ProcessingBackend` entry produced by real capability
   detection (e.g. ONNX Runtime provider enumeration) and mark it available only when a
   session can actually be created.
 
-## 5. Risks and limitations
+## 6. Risks and limitations
 
 | Risk | Impact | Mitigation / status |
 |---|---|---|

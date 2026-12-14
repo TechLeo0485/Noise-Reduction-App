@@ -20,6 +20,8 @@ public:
     // Static gain curve (dB of gain change for a given input level). Exposed for tests.
     [[nodiscard]] float gainComputerDb(float levelDb) const noexcept;
     [[nodiscard]] float currentGainReductionDb() const noexcept { return lastGainReductionDb_; }
+    // Audible (on, or fading out). While bypassed only its level detector runs, so switching on does not pump.
+    [[nodiscard]] bool processing() const noexcept { return enabled_ || mix_ > 0.0f; }
 
 private:
     static constexpr float kKneeDb = 6.0f;

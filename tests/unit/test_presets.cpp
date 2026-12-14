@@ -83,3 +83,58 @@ TEST(Presets, PerformanceProfilesCoverAllModes) {
     EXPECT_NE(findPerformanceProfile("custom"), nullptr);
     EXPECT_EQ(findPerformanceProfile("ultraLowLatency")->bufferMode, BufferMode::LowLatency);
 }
+
+TEST(Presets, PerformanceKeysOfEarlierVersionsAreRenamed) {
+    EXPECT_EQ(canonicalPerformanceKey("maximumNoiseReduction"), "maximumQuality");
+    EXPECT_EQ(canonicalPerformanceKey("balanced"), "balanced");
+    EXPECT_EQ(canonicalPerformanceKey("ultraLowLatency"), "ultraLowLatency");
+    EXPECT_EQ(canonicalPerformanceKey("somethingNew"), "custom");
+    EXPECT_EQ(canonicalPerformanceKey(""), "custom");
+    EXPECT_EQ(findPerformanceProfile("maximumNoiseReduction"), findPerformanceProfile("maximumQuality"));
+}
+
+TEST(Presets, ResourceProfilesAskBeforeDisablingIsolation) {
+    for (const PerformanceProfile& profile : performanceProfiles()) {
+        // Isolation is a privacy control: no profile switches it by itself; the UI asks (disablesIsolation).
+        for (const auto& [id, value] : profile.values) {
+            EXPECT_NE(id, ParamId::IsolationEnabled) << profile.key;
+        }
+    }
+    EXPECT_TRUE(findPerformanceProfile("minimal")->disablesIsolation);
+    EXPECT_TRUE(findPerformanceProfile("lowResource")->disablesIsolation);
+    EXPECT_FALSE(findPerformanceProfile("balanced")->disablesIsolation);
+    EXPECT_FALSE(findPerformanceProfile("maximumQuality")->disablesIsolation);
+}
+
+TEST(Presets, ProfileMatchingDetectsManualChanges) {
+    const PerformanceProfile& minimal = *findPerformanceProfile("minimal");
+    EngineParameters p;
+    p.resetToDefaults();
+    EXPECT_FALSE(profileMatches(minimal, p));
+    for (const auto& [id, value] : minimal.values) {
+        p.set(id, value);
+    }
+    EXPECT_TRUE(profileMatches(minimal, p));
+    p.set(ParamId::BassDb, 4.0f); // a sound setting: still the same profile
+    EXPECT_TRUE(profileMatches(minimal, p));
+    p.set(ParamId::EffectsEnabled, 1.0f); // a stage the profile switched off: now custom
+    EXPECT_FALSE(profileMatches(minimal, p));
+    EXPECT_TRUE(isProfileControlled(ParamId::EffectsEnabled));
+    EXPECT_TRUE(isProfileControlled(ParamId::NoiseRemovalEnabled));
+    EXPECT_FALSE(isProfileControlled(ParamId::BassDb));
+    EXPECT_FALSE(isProfileControlled(ParamId::IsolationEnabled));
+}
+
+TEST(Presets, VoicePresetsLeaveStageSwitchesAlone) {
+    EngineParameters p;
+    p.resetToDefaults();
+    p.set(ParamId::NoiseRemovalEnabled, 0.0f);
+    p.set(ParamId::EffectsEnabled, 0.0f);
+    p.set(ParamId::IsolationEnabled, 1.0f);
+    for (const Preset& preset : builtInPresets()) {
+        applyPreset(preset, p);
+        EXPECT_FALSE(p.getBool(ParamId::NoiseRemovalEnabled)) << preset.name;
+        EXPECT_FALSE(p.getBool(ParamId::EffectsEnabled)) << preset.name;
+        EXPECT_TRUE(p.getBool(ParamId::IsolationEnabled)) << preset.name;
+    }
+}

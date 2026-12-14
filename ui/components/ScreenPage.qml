@@ -10,10 +10,10 @@ ScrollView {
     default property alias content: column.data
     readonly property bool wide: availableWidth > 860
 
-    leftPadding: 32
-    rightPadding: 32
-    topPadding: 18
-    bottomPadding: 32
+    leftPadding: Theme.pageMargin
+    rightPadding: Theme.pageMargin
+    topPadding: 12
+    bottomPadding: 20
     clip: true
     contentWidth: availableWidth
 

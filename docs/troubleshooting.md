@@ -28,8 +28,12 @@ your microphone.
 | Echo / feedback loop | Microphone input is a virtual cable, or monitoring through speakers | Select your physical mic (VoiceStudio warns about this); monitor only on headphones |
 | "Microphone access denied" | Windows privacy setting | *Settings > Privacy & security > Microphone*: allow desktop apps |
 | "Device is in exclusive use" | Another app holds the mic in exclusive mode | Close it, or untick *Allow applications to take exclusive control* in the device's Advanced properties |
-| Crackles / dropouts (Performance shows underruns) | Buffers too small for the system/driver | Use *Balanced* mode or *Safe* buffers; raise the jitter target; check DPC latency (LatencyMon) |
-| Delay feels long | Default buffers, 44.1 kHz devices, Bluetooth | *Ultra-Low Latency* mode; set devices to 48 kHz; prefer wired mics |
+| Crackles / dropouts (Home shows *Health: Dropouts*) | Buffers too small for the system/driver, or the CPU is busy | *Setup → Performance*: *Maximum Quality* (larger buffer) or *Safe* buffers; switch off stages you do not need (*Low Resource*, *Minimal*); raise the jitter target; check DPC latency (LatencyMon) |
+| Delay feels long | Default buffers, 44.1 kHz devices, Bluetooth, active stages | *Setup → Performance* shows each stage's share; *Ultra-Low Latency* profile; voice character (35 ms) and click remover (8 ms) add delay only while on; set devices to 48 kHz; prefer wired mics |
+| High CPU use | AI noise removal, voice character and voice isolation are the expensive stages | Switch off what you do not need on Home; *Low Resource* or *Minimal* profile. A bypassed stage uses no CPU |
+| A stage shows *Bypassed* although I want it | Its stage switch is off (a profile may have switched it off) | Switch it on on Home or at the top of its Voice tab; the profile then shows *Custom* |
+| Voice isolation shows *Loading* or *Error* and I am silent | Strict isolation is fail-closed: no isolated audio means silence | Wait for *Active*; record your voice if asked; *Error*: open *Setup → Diagnostics*, or switch isolation off to talk unfiltered |
+| A shortcut says *Not active* | Another app registered the same keys | *Setup → Shortcuts*: choose other keys, or *Restore all defaults* |
 | Voice sounds thin or choppy | Gate too aggressive or suppression strength too high | Lower the gate threshold/range, enable *Keep gate open on detected voice*, reduce strength to 80-90 % |
 | Bluetooth headset mic sounds bad | Hands-free profile (narrowband) | A Bluetooth limitation; use a wired or USB microphone for calls |
 | "Recovering" repeats | Device keeps failing (driver/USB power) | Check the log; try another USB port; update the driver |
@@ -38,8 +42,10 @@ your microphone.
 
 ## Diagnostics
 
-- **Performance** screen: live P50/P95/P99 processing time, dropouts, drift, latency breakdown.
-- **Advanced > Copy diagnostics**: configuration, hardware and counters (no audio) for bug reports.
+- **Setup → Performance**: live CPU / GPU / memory, real-time budget, dropouts in the last minute and the delay per stage.
+- **Setup → Diagnostics**: engine health, chain time P50/P95/P99/max, callback timing, streams, isolation counters,
+  log level. **Copy to clipboard** or **Save to file** (`%LOCALAPPDATA%\VoiceStudio\logs\diagnostics-<date>-<time>.txt`)
+  give configuration, hardware, the processing profile, every stage's state and the counters (no audio) for bug reports.
 - Logs: `%LOCALAPPDATA%\VoiceStudio\logs\voicestudio.log` (one rotated copy kept).
 - Crash dumps: `%LOCALAPPDATA%\VoiceStudio\crashdumps\` (minidumps: stacks and modules only).
 - Settings: `%LOCALAPPDATA%\VoiceStudio\settings.json`. If corrupt, it is renamed to

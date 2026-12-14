@@ -7,19 +7,20 @@ ColumnLayout {
     id: root
 
     readonly property var levels: [
-        { title: "Off", hint: "Your microphone exactly as it is." },
+        { title: "Off", hint: "Noise removal is bypassed; its settings are kept." },
         { title: "Light", hint: "Removes steady hum and fan noise. Most natural sound." },
         { title: "Balanced", hint: "Removes fans, keyboards and clicks. Recommended for calls." },
         { title: "Strong", hint: "Maximum clean-up for noisy rooms. Quiet words may be cut slightly." }
     ]
     readonly property int current: backend.noiseLevel
+    property bool compact: false // Home: smaller, without the explanation line
 
     Layout.fillWidth: true
     spacing: 10
 
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: 40
+        implicitHeight: root.compact ? 32 : 40
         radius: Theme.radiusSmall
         color: Theme.background
         border.color: Theme.border
@@ -44,7 +45,7 @@ ColumnLayout {
                         anchors.centerIn: parent
                         text: modelData.title
                         color: parent.selected ? Theme.textOnAccent : Theme.textSecondary
-                        font.pixelSize: Theme.fontBody
+                        font.pixelSize: root.compact ? Theme.fontSmall : Theme.fontBody
                         font.weight: parent.selected ? Font.DemiBold : Font.Normal
                     }
                     MouseArea {
@@ -54,12 +55,14 @@ ColumnLayout {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: backend.setNoiseLevel(index)
                     }
+                    ToolTipArea { anchors.fill: parent; text: root.compact ? modelData.hint : "" }
                 }
             }
         }
     }
 
     Text {
+        visible: !root.compact
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         font.pixelSize: Theme.fontSmall

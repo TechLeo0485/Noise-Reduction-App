@@ -47,7 +47,8 @@ GlobalHotkeys::GlobalHotkeys(EngineController& controller, QObject* parent)
       actions_{{{"showWindow", "Show or hide VoiceStudio", AppSettings::kDefaultHotkeyShowWindow},
                 {"mute", "Mute or unmute the microphone", AppSettings::kDefaultHotkeyMute},
                 {"nextVoice", "Switch to the next voice", AppSettings::kDefaultHotkeyNextVoice},
-                {"voiceOnOff", "Voice effects off / on (natural voice)", AppSettings::kDefaultHotkeyVoiceOnOff}}} {
+                {"voiceOnOff", "Voice effects off / on (natural voice)", AppSettings::kDefaultHotkeyVoiceOnOff},
+                {"processing", "Turn VoiceStudio processing off / on", AppSettings::kDefaultHotkeyProcessing}}} {
     connect(&controller_, &EngineController::hotkeysChanged, this, [this] {
         if (capturing_.isEmpty()) {
             registerAll();
@@ -181,6 +182,16 @@ void GlobalHotkeys::restoreDefault(const QString& action) {
     registerAll();
 }
 
+void GlobalHotkeys::restoreAllDefaults() {
+    if (!capturing_.isEmpty()) {
+        endCapture();
+    }
+    for (const Action& a : actions_) {
+        controller_.setHotkey(QLatin1String(a.key), QLatin1String(a.defaultText));
+    }
+    registerAll();
+}
+
 bool GlobalHotkeys::eventFilter(QObject* watched, QEvent* event) {
     if (watched != window_ || capturing_.isEmpty()) {
         return QObject::eventFilter(watched, event);
@@ -258,6 +269,10 @@ void GlobalHotkeys::trigger(int index) {
         controller_.nextVoiceLook(1);
     } else if (action == "voiceOnOff") {
         controller_.toggleVoiceEffects();
+    } else if (action == "processing") {
+        const bool on = !controller_.engineEnabled();
+        controller_.setEngineEnabled(on);
+        logInfo(on ? "Processing on (shortcut)" : "Processing off (shortcut)");
     }
 }
 

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(VoiceStudio
-    VERSION 1.1.4
+    VERSION 1.2.0
     DESCRIPTION "Ultra-low-latency local noise suppression and voice processing for Windows"
     LANGUAGES C CXX)
 
@@ -75,13 +75,14 @@ add_library(vs_core STATIC
     src/hardware/HardwareInfo.cpp
     src/diagnostics/Logger.cpp
     src/diagnostics/ProcessMetrics.cpp
+    src/diagnostics/GpuUsage.cpp
     src/diagnostics/LoopbackLatencyTester.cpp
     src/diagnostics/VoicePlayback.cpp
     src/settings/Presets.cpp)
 target_include_directories(vs_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(vs_core
     PUBLIC vs_compile_options
-    PRIVATE ole32 avrt dxgi psapi shell32 uuid setupapi cfgmgr32)
+    PRIVATE ole32 avrt dxgi psapi shell32 uuid setupapi cfgmgr32 pdh)
 if(VOICESTUDIO_WITH_RNNOISE)
     target_link_libraries(vs_core PRIVATE rnnoise)
     target_compile_definitions(vs_core PRIVATE VOICESTUDIO_HAS_RNNOISE=1)
@@ -204,11 +205,31 @@ if(VOICESTUDIO_BUILD_APP)
             ui/components/IsolationModelPicker.qml
             ui/components/ModelTile.qml
             ui/components/VoiceTile.qml
+            ui/components/StageStatus.qml
+            ui/components/InnerTabBar.qml
+            ui/components/ToolTipArea.qml
+            ui/components/StageHeader.qml
+            ui/components/ConfirmDialog.qml
+            ui/components/MetricTile.qml
+            ui/components/SidebarToggle.qml
+            ui/components/QuickStageRow.qml
+            ui/components/ProfileSwitcher.qml
+            ui/components/DeviceStatusRow.qml
             ui/screens/HomeScreen.qml
             ui/screens/VoiceScreen.qml
-            ui/screens/CleanupScreen.qml
-            ui/screens/IsolationScreen.qml
+            ui/screens/voice/InputTab.qml
+            ui/screens/voice/IsolationTab.qml
+            ui/screens/voice/NoiseTab.qml
+            ui/screens/voice/StabilizerTab.qml
+            ui/screens/voice/EffectsTab.qml
+            ui/screens/voice/OutputTab.qml
             ui/screens/SetupScreen.qml
+            ui/screens/setup/DevicesTab.qml
+            ui/screens/setup/PerformanceTab.qml
+            ui/screens/setup/GeneralTab.qml
+            ui/screens/setup/ShortcutsTab.qml
+            ui/screens/setup/UpdatesTab.qml
+            ui/screens/setup/DiagnosticsTab.qml
             ui/screens/HelpScreen.qml)
 
     target_link_libraries(VoiceStudio PRIVATE

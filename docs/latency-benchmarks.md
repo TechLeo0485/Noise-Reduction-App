@@ -57,6 +57,39 @@ RNNoise is compiled without its x86 SIMD kernels (MSVC takes the generic path), 
 The unit test `ChainPerformance.RnnoiseFullChainMeetsDeadline` asserts P99 < 5 ms as a
 sanity bound only.
 
+### Stage switches (before / after the stage bypass work)
+
+Measured 2026-12-13 on the i7-12700KF, `vs_bench --seconds 60`, MSVC 14.44 Release. "Before" is v1.1.4
+(the commit before this work) built from a clean export with the same `vs_bench.cpp`; the two builds ran
+alternately, three times each; the table shows the median. Another VoiceStudio instance was running in the
+background during all runs, so absolute numbers are higher and noisier than in the table above; compare the
+two columns, not across tables. Modes marked *n/a* use the stage switches, which v1.1.4 does not have.
+
+| Mode | Before avg µs | After avg µs | Change | Before P99 µs | After P99 µs |
+|---|---|---|---|---|---|
+| passthrough | 14.7 | 11.0 | −25 % | 21.9 | 16.5 |
+| gate | 14.7 | 11.3 | −23 % | 22.1 | 16.8 |
+| dsp | 16.2 | 12.7 | −22 % | 25.9 | 19.2 |
+| rnnoise | 362.5 | 360.4 | −1 % | 595.4 | 612.7 |
+| combined | 373.3 | 365.2 | −2 % | 634.3 | 608.1 |
+| combined + pitch | 485.4 | 484.1 | 0 % | 794.6 | 802.2 |
+| minimal (every optional stage off) | 12.8 | 8.7 | −32 % | 18.2 | 12.1 |
+| combined, noise removal stage off | n/a | 23.1 | | n/a | 33.4 |
+| combined + pitch, voice effects stage off | n/a | 358.0 | | n/a | 595.1 |
+| combined + pitch, both stages off | n/a | 14.3 | | n/a | 20.8 |
+
+- The cheap modes are 22–32 % faster because a switched-off equalizer, high-pass filter and click remover no longer
+  run at all (before, they ran with neutral settings). The heavy modes are unchanged within run-to-run noise
+  (RNNoise dominates).
+- The stage switches remove the cost of what they bypass: switching off noise removal takes the full chain from
+  365 to 23 µs per frame; switching off noise removal and voice effects takes the chain with voice character from
+  484 to 14 µs (−97 %).
+- Voice isolation is not part of `vs_bench` (it needs the VoxLock models and the worker thread). With isolation
+  off, the worker runs no inference and waits 250 ms between checks instead of 20 ms; that saving has not been
+  measured in numbers here.
+- Gate, compressor and stabilizer keep their level detectors running while off (a few µs) so that switching them
+  on does not pump; this is included in the numbers above.
+
 ## 3. Loopback latency measurement
 
 `vs_latency` (and the in-app *Test virtual microphone* button) play 6 ms, 1 kHz tone bursts
