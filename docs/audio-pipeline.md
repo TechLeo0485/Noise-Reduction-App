@@ -89,6 +89,20 @@ call, weighted overlap-add with the squared Hann window and the -0.5 output gain
 - **Delay limit.** The isolated voice is never further behind than the engine's limit for it (what
   the 300 ms budget leaves, see below; 50..250 ms). Backlog above it is dropped at once (with a fade),
   and the cushion never grows past it.
+- **Busy computer: delay instead of cuts.** With voice character and an output device the budget leaves
+  isolation ~105 ms, enough for 32 ms chunks with a ~20 ms cushion. When memory-heavy programs (a browser
+  with video, a game) slow inference to 23-29 ms per 32 ms chunk with bursts of 37-45 ms (a user's log),
+  every burst made chunks late, and the delay that added was over the limit and dropped: cut words, up to
+  several a second. Now, once chunks fall behind (4 late in 10 s, or a late chunk that already cost
+  dropped audio), the limit is raised by 60 ms (never past 250 ms). The limit is only a ceiling: the delay
+  grows only as late chunks grow the cushion. After 5 minutes without a late chunk it goes back in 20 ms
+  steps, never below the delay running at that moment (lowering the limit under it would drop audio).
+  Two fixes on the way: the limit followed the measured inference time down as well as up, and dropped
+  audio each time it fell; and a high load with no larger chunk available cleared the late-chunk
+  history every 3 s, so falling behind was never detected. Test with a stand-in model shaped like that
+  log (`BusyComputerGetsMoreDelayInsteadOfGaps`, 12 s, 105 ms limit): dropped audio 26-31 times -> 5-8,
+  all in the first seconds and none after the monitor reacted (11-17 times before); delay 111 -> 125-130 ms.
+  Chunk sizes stay within the budget: under memory load larger chunks were not reliably faster.
 - **Processor.** When a graphics card is chosen, the CPU is measured too; if the CPU keeps up where
   the card does not, or needs smaller chunks (less delay), the CPU is used. Older GPUs (e.g. a GTX 1050 Ti:
   ~16 ms per 16 ms chunk vs ~8 ms on the CPU) are often slower for this small model.

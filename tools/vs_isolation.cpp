@@ -27,6 +27,10 @@
 //       Voice check: similarity of each 1.5 s piece of `other.wav` to the voice in `me.wav` (CAM++).
 //   --hold 0|1        keep the model's state through pauses (see voxlock::Stream::setHoldStateInPauses());
 //                     default: on in the real-time run (as in the app), off offline (as in the reference)
+//   --max-latency ms  real-time run: the delay limit the engine gives isolation (the app derives it from its 300 ms
+//                     budget; default 150 ms)
+//   --busy 0|1        real-time run: take more delay instead of gaps while the computer is too busy (default 1, as
+//                     in the app)
 //   --model X         real-time run: isolation model (IsolationModels.h): voxlock (default) or light
 //   --processor X     real-time run: where isolation runs - auto (measure CPU and GPUs, default), cpu, or a GPU id
 //                     ("gpu:10de-1c82-0"; printed at the start)
@@ -150,6 +154,8 @@ int runSimilarity(const std::vector<float>& voice16k, const std::vector<float>& 
     return 0;
 }
 
+double gMaxLatencyMs = 0.0; // --max-latency ms: the engine's delay limit for isolation (0: the isolator's default)
+bool gBusy = true; // --busy 0|1: allow more delay instead of gaps while the computer is busy (as in the app)
 int gHold = -1; // --hold 0|1; -1: the mode's default (real-time: on, like the app; offline: off, like the reference)
 
 int runOffline(const std::vector<float>& voice16k, const std::vector<float>& input16k, const std::string& outPath, int k,
@@ -260,6 +266,10 @@ int runRealtime(const std::vector<float>& voice16k, const std::vector<float>& in
     isolator.setProcessors(processors, processor);
     isolator.setModel(model);
     isolator.setHoldStateInPauses(gHold != 0);
+    isolator.setBusyDelayAllowed(gBusy);
+    if (gMaxLatencyMs > 0.0) {
+        isolator.setMaxLatencyMs(gMaxLatencyMs);
+    }
 
     const std::int64_t t0 = HighResClock::now();
     isolator.initialize(dir, dir / L"models" / L"voxlock", {});
@@ -360,6 +370,11 @@ int runRealtime(const std::vector<float>& voice16k, const std::vector<float>& in
                 "inference errors %llu\n",
                 static_cast<unsigned long long>(m.underruns.load()), silencedAfterStart,
                 static_cast<unsigned long long>(m.overruns.load()), static_cast<unsigned long long>(m.modelFailures.load()));
+    std::printf("gaps: %llu frames concealed, %llu frames silenced, %llu backlog drops (delay limit); ended at %d ms chunks, "
+                "%d threads, %d adaptations\n",
+                static_cast<unsigned long long>(m.concealedFrames.load()), static_cast<unsigned long long>(m.silencedFrames.load()),
+                static_cast<unsigned long long>(m.latencyCaps.load()), isolator.status().framesPerRun * 8,
+                isolator.status().threads, isolator.status().adaptations);
     std::printf("inference (last %zu chunks): p50 %.2f ms, p95 %.2f ms, p99 %.2f ms, max %.2f ms\n", inference.size(),
                 percentile(inference, 0.5), percentile(inference, 0.95), percentile(inference, 0.99), percentile(inference, 1.0));
     std::printf("capture-thread cost of %s: p50 %.1f us, p99 %.1f us, max %.1f us per 10 ms frame\n",
@@ -402,6 +417,8 @@ int main(int argc, char** argv) {
         else if (a == "--similarity") similarity = true;
         else if (a == "--isolator-only") isolatorOnly = true;
         else if (a == "--hold") gHold = next() != "0";
+        else if (a == "--busy") gBusy = next() != "0";
+        else if (a == "--max-latency") gMaxLatencyMs = std::stod(next());
         else if (a == "--k") k = std::max(1, std::atoi(next().c_str()));
         else if (a == "--spin") spin = next() != "0";
         else if (a == "--threads") threads = std::max(1, std::atoi(next().c_str()));

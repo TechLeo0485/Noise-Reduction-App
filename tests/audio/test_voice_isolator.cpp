@@ -386,6 +386,87 @@ TEST(VoiceIsolator, RaisesTheChunkBeforeChunksAreLate) {
     EXPECT_GE(st.adaptations, 1);
 }
 
+// Like a computer whose memory is busy (a browser with video, a game): 23 ms per 32 ms chunk, and about every 0.8 s
+// three chunks in a row take 40 ms (measured in a user's log: p50 23-29 ms, p99 33-45 ms per 32 ms chunk).
+class BusyComputerModel final : public voxlock::IChunkModel {
+public:
+    explicit BusyComputerModel(int k) : inner_(k, nullptr, 0) {}
+    [[nodiscard]] int framesPerRun() const noexcept override { return inner_.framesPerRun(); }
+    bool run(const float* wav, const float* h, const float* c, float* frames, float* ho, float* co) noexcept override {
+        const int ms = (calls_++ % 25) >= 22 ? 40 : 23;
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        while (std::chrono::steady_clock::now() < until) {
+        }
+        return inner_.run(wav, h, c, frames, ho, co);
+    }
+
+private:
+    IdentityModel inner_;
+    int calls_ = 0;
+};
+
+struct GapCount {
+    std::size_t silent = 0;     // frames of silence after the voice started (gaps)
+    std::uint64_t dropped = 0;  // times queued voice was dropped to hold the delay limit (cut words)
+    std::uint64_t droppedLater = 0; // ... in the second half, once the monitor has reacted
+    std::size_t silentLater = 0;
+    int maxLatencyMs = 0;
+};
+
+// Feeds `seconds` of signal at the capture thread's pace: one 10 ms frame every 10 ms.
+GapCount runBusy(bool busyDelayAllowed, double seconds) {
+    VoiceIsolator isolator;
+    isolator.setMaxLatencyMs(105.0); // what the budget leaves with voice character and an output device
+    isolator.setBusyDelayAllowed(busyDelayAllowed);
+    isolator.initializeWithModel([](int k) { return std::make_unique<BusyComputerModel>(k); }, 4);
+    const std::vector<float> x = testSignal(static_cast<std::size_t>(48000 * seconds));
+    std::vector<float> frame(kFrame);
+    GapCount g;
+    bool started = false;
+    const auto start = std::chrono::steady_clock::now();
+    for (std::size_t f = 0; (f + 1) * kFrame <= x.size(); ++f) {
+        const auto due = start + std::chrono::microseconds(10000 * static_cast<long long>(f));
+        std::this_thread::sleep_until(due - std::chrono::milliseconds(2));
+        while (std::chrono::steady_clock::now() < due) {
+        }
+        std::copy(x.begin() + static_cast<std::ptrdiff_t>(f * kFrame), x.begin() + static_cast<std::ptrdiff_t>((f + 1) * kFrame),
+                  frame.begin());
+        IsolationFrameInfo info;
+        isolator.process(frame.data(), true, info);
+        started = started || info.delivering;
+        const bool later = 2 * (f + 1) * kFrame > x.size();
+        if (later && 2 * f * kFrame <= x.size()) {
+            g.droppedLater = isolator.metrics().latencyCaps.load(); // drops so far (first half)
+        }
+        if (started && !info.delivering && !info.concealed) {
+            ++g.silent;
+            g.silentLater += later ? 1 : 0;
+        }
+        if (info.delivering) {
+            g.maxLatencyMs = std::max(g.maxLatencyMs, info.latencySamples / 48);
+        }
+    }
+    g.dropped = isolator.metrics().latencyCaps.load();
+    g.droppedLater = g.dropped - g.droppedLater;
+    return g;
+}
+
+TEST(VoiceIsolator, BusyComputerGetsMoreDelayInsteadOfGaps) {
+    const GapCount before = runBusy(false, 12.0);
+    const GapCount after = runBusy(true, 12.0);
+    for (const auto& [name, g] : {std::pair{"without the allowance", before}, std::pair{"with the allowance   ", after}}) {
+        std::printf("%s: %zu silent frames, %llu drops (second half: %zu silent, %llu drops), delay up to %d ms\n", name,
+                    g.silent, static_cast<unsigned long long>(g.dropped), g.silentLater,
+                    static_cast<unsigned long long>(g.droppedLater), g.maxLatencyMs);
+    }
+    // The scenario cuts the voice without the allowance (audio dropped again and again) ...
+    EXPECT_GE(before.droppedLater, 5u);
+    // ... and with it, once the monitor has reacted (within a few seconds), nothing is cut any more.
+    EXPECT_LE(after.droppedLater + after.silentLater, 1u);
+    EXPECT_LT(after.dropped, before.dropped);
+    EXPECT_LE(after.maxLatencyMs, 105 + 60 + 40) << "the extra delay is bounded";
+}
+
 TEST(VoiceIsolator, NeverSwitchesToLightIsolationByItself) {
     VoiceIsolator isolator;
     isolator.setMaxLatencyMs(50.0); // no larger chunk fits: the monitor cannot adapt

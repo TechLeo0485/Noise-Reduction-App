@@ -38,6 +38,15 @@ constexpr float kQuietPeak = 0.003f;           // about -50 dBFS: a trim here is
 constexpr int kMarginRelaxFrames = 2000;       // 20 s without a late chunk: give back one cushion step
 constexpr int kMinMaxLatency = 2400;           // the delay limit is never set below 50 ms ...
 constexpr int kMaxMaxLatency = 12000;          // ... or above 250 ms
+// A busy computer (late chunks again and again): the delay limit is raised by this much above the engine's budget,
+// so the safety cushion can grow until slow inferences no longer make chunks late. Before, the cushion could only grow
+// to the budget (~20 ms with voice character and 32 ms chunks): a burst of slow inferences was a gap, and the delay it
+// added was then dropped to hold the limit - cut words. The limit is only a ceiling: the delay itself grows only as
+// late chunks grow the cushion (5 ms each), so it is raised in one step. Up to 60 ms more delay in a call is not
+// heard; cuts are. Chunk sizes stay within the budget (a larger chunk does not help a computer whose memory is
+// saturated). Given back in kBusyStep steps after kStepDownCalm without a late chunk.
+constexpr int kBusyStep = 960;                                // 20 ms
+constexpr int kMaxBusyExtra = static_cast<int>(kMaxMargin);   // 60 ms, the largest cushion
 constexpr int kThreads = 2;                    // intra-op threads per inference (i7-12700KF: 4 is no faster)
 constexpr int kMoreThreads = 4;                // also tried on CPUs with enough cores when 2 cannot keep up
 constexpr double kHopMs = 1000.0 * voxlock::kHop / voxlock::kSampleRate;
@@ -1087,9 +1096,20 @@ void VoiceIsolator::monitor() {
     if (k > 0 && !st.light) {
         const double neededMs = isolationDelayMs(k, inferenceMs) + 5.0;
         const int needed = static_cast<int>(std::lround(neededMs * kSampleRate / 1000.0));
-        const int cap = std::clamp(std::max(maxLatencySamples_.load(std::memory_order_relaxed), needed), kMinMaxLatency,
-                                   kMaxMaxLatency);
-        if (capLatencySamples_.exchange(cap, std::memory_order_relaxed) != cap && cap > maxLatencySamples_.load()) {
+        const int budget = maxLatencySamples_.load(std::memory_order_relaxed);
+        int cap = std::clamp(std::max(budget + busyExtra_, needed), kMinMaxLatency, kMaxMaxLatency);
+        const int current = capLatencySamples_.load(std::memory_order_relaxed);
+        if (cap < current) {
+            // Lowering the cap below the delay that is running drops the difference at once - a cut in the voice. The
+            // inference time used above varies from second to second (the cap followed it up and down and cut each
+            // time it fell). Lower it only as far as the running delay has come down (the trim does that in pauses).
+            const auto runningDelay = static_cast<int>(std::lround(metrics_.latencyMs.load(std::memory_order_relaxed) *
+                                                                   kSampleRate / 1000.0f)) + static_cast<int>(kMarginStep);
+            cap = std::max(cap, std::min(current, runningDelay));
+        }
+        if (capLatencySamples_.exchange(cap, std::memory_order_relaxed) != cap && cap > current &&
+            cap > budget + busyExtra_ && now - lastCapLog_ >= std::chrono::minutes(1)) {
+            lastCapLog_ = now;
             logInfo("Voice isolation: delay limit raised to " + std::to_string(cap * 1000 / kSampleRate) + " ms for " +
                     std::to_string(k * 8) + " ms chunks taking up to " + std::to_string(static_cast<int>(inferenceMs)) +
                     " ms (instead of dropping audio)");
@@ -1103,6 +1123,13 @@ void VoiceIsolator::monitor() {
     if (sample.underruns != lastUnderrunsSeen_ || avgLoad > kStepDownLoad) {
         lastUnderrunsSeen_ = sample.underruns;
         lastLateTime_ = now;
+    }
+    if (busyExtra_ > 0 && now - lastLateTime_ >= kStepDownCalm) {
+        // Calm again: give the extra delay back, one step per tick; the cap follows as the running delay comes down.
+        busyExtra_ = std::max(0, busyExtra_ - kBusyStep);
+        if (busyExtra_ == 0) {
+            logInfo("Voice isolation: calm for 5 minutes; back to the normal delay limit");
+        }
     }
     if (switchPending) {
         strainedTicks_ = 0;
@@ -1141,6 +1168,16 @@ void VoiceIsolator::monitor() {
 #endif
     const bool behind = sample.underruns - underrunsBefore >= kUnderrunsToAdapt;
     const bool strained = strainedTicks_ >= kStrainedTicks;
+    const int budget = maxLatencySamples_.load(std::memory_order_relaxed);
+    // Late chunks that already cost dropped audio this second (the delay they added was over the limit): that is a cut
+    // in the voice now - make room at once rather than wait for kUnderrunsToAdapt of them.
+    const std::uint64_t drops = metrics_.latencyCaps.load(std::memory_order_relaxed);
+    const bool cutByLateness = drops != lastDropsSeen_ && sample.underruns != lastUnderrunsForDrops_;
+    lastDropsSeen_ = drops;
+    lastUnderrunsForDrops_ = sample.underruns;
+    if (cutByLateness && !behind && busyExtra_ == 0 && k > 0 && !st.light) {
+        raiseBusyExtra(budget, "dropped audio after late chunks");
+    }
     if ((!behind && !strained) || k <= 0 || st.light) {
         return;
     }
@@ -1172,14 +1209,20 @@ void VoiceIsolator::monitor() {
         logWarning("Voice isolation could not use more threads: " + error);
     }
 #endif
+    // Falling behind (not merely strained) and more threads were no help or not possible: take more delay rather
+    // than cut the voice - room for a larger cushion.
+    if (behind) {
+        raiseBusyExtra(budget, why);
+    }
+    const double limitMs = maxLatencyMs();
     // A larger chunk only helps if its delay - with its inference time, estimated from the current one per hop -
     // still fits. Otherwise it only adds delay and makes the latency cap drop audio: stay, the cushion absorbs it.
-    const std::vector<int> sizes = chunkSizesWithin(maxLatencyMs());
+    const std::vector<int> sizes = chunkSizesWithin(limitMs);
     auto larger = std::upper_bound(sizes.begin(), sizes.end(), k);
     if (perHopMs <= 0.0) {
         return; // no inference measured yet for this setting (just restarted): decide once there is data
     }
-    if (larger != sizes.end() && isolationDelayMs(*larger, perHopMs * *larger) > maxLatencyMs()) {
+    if (larger != sizes.end() && isolationDelayMs(*larger, perHopMs * *larger) > limitMs) {
         larger = sizes.end();
     }
     if (larger == sizes.end()) {
@@ -1195,7 +1238,11 @@ void VoiceIsolator::monitor() {
                       "or choose a GPU in Setup.",
                       false);
         }
-        health_.clear();
+        // Only after acting on late chunks: clearing the history every time the load is merely high (every few
+        // seconds at 70 % and more) kept late chunks from ever adding up to `behind` - nothing was done about them.
+        if (behind) {
+            health_.clear();
+        }
         return;
     }
     const int next = *larger;
@@ -1321,6 +1368,17 @@ void VoiceIsolator::reset() noexcept {
     lastOutValid_ = false;
     concealed_ = 0;
     metrics_.delivering.store(false, std::memory_order_relaxed);
+}
+
+void VoiceIsolator::raiseBusyExtra(int budget, const std::string& why) {
+    if (!busyDelayAllowed_.load(std::memory_order_relaxed) || busyExtra_ >= kMaxBusyExtra ||
+        budget + busyExtra_ >= kMaxMaxLatency) {
+        return;
+    }
+    busyExtra_ = std::min(kMaxBusyExtra, kMaxMaxLatency - budget);
+    logWarning("Voice isolation " + why + "; the computer is busy, allowing up to " +
+               std::to_string((budget + busyExtra_) * 1000 / kSampleRate) + " ms of delay (" +
+               std::to_string(busyExtra_ * 1000 / kSampleRate) + " ms more) instead of gaps");
 }
 
 void VoiceIsolator::requestRestart() noexcept {

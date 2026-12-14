@@ -150,6 +150,9 @@ public:
     // Keep the model following the user's voice through pauses (voxlock::Stream::setHoldStateInPauses()). On by
     // default; tools turn it off to compare. Takes effect at the next stream restart. Any thread.
     void setHoldStateInPauses(bool enabled) noexcept { holdInPauses_.store(enabled, std::memory_order_relaxed); }
+    // While the computer is too busy (late chunks again and again), take up to 100 ms more delay than the budget
+    // instead of gaps in the voice. On by default; tools turn it off to compare. Any thread.
+    void setBusyDelayAllowed(bool enabled) noexcept { busyDelayAllowed_.store(enabled, std::memory_order_relaxed); }
     // Deletes the saved voice. While isolation is enabled the output is silent until a new voice is enrolled.
     void deleteEnrollment();
     // Folder of the saved voice (sample and full recording); empty before initialize().
@@ -245,6 +248,8 @@ private:
     // without a restart.
     void swapInPlace(std::unique_ptr<voxlock::IChunkModel> model);
     void requestRestart() noexcept;
+    // Monitor: allow kMaxBusyExtra more delay than `budget` while the computer is busy; logs `why`.
+    void raiseBusyExtra(int budget, const std::string& why);
     void workerReset();
     void workerProcess();
     void checkerMain();
@@ -277,6 +282,10 @@ private:
     };
     std::deque<HealthSample> health_;
     std::chrono::steady_clock::time_point lastBusyWarning_{}; // monitor: "too busy" logged at most once a minute
+    std::uint64_t lastDropsSeen_ = 0;                  // monitor: latencyCaps at its previous tick
+    std::uint64_t lastUnderrunsForDrops_ = 0;          // monitor: underruns at its previous tick
+    int busyExtra_ = 0;                                // monitor: delay allowed above the budget while busy (samples)
+    std::chrono::steady_clock::time_point lastCapLog_{}; // monitor: "delay limit raised" logged at most once a minute
     int calibratedFramesPerRun_ = 0;                   // loader: the chunk size calibration chose (0: none / light)
     std::chrono::steady_clock::time_point lastLateTime_{}; // monitor: when the last late chunk was seen
     std::uint64_t lastUnderrunsSeen_ = 0;              // monitor
@@ -304,6 +313,7 @@ private:
     std::atomic<std::uint32_t> modelGeneration_{0};
     std::atomic<bool> modelReady_{false}; // a model is (or is about to be) running
     std::atomic<bool> holdInPauses_{true};
+    std::atomic<bool> busyDelayAllowed_{true};
 
     // Worker thread
     std::thread worker_;
