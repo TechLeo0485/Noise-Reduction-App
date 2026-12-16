@@ -99,6 +99,10 @@ public:
                                      // the head away from the microphone gave single scores of ~0.03 between ~0.5s,
                                      // and each cut a word. Another voice that takes over scores low again 0.3-0.4 s
                                      // later and is muted then.
+        double trialTrustSeconds = 2.5; // the same for a quick trial (new speech after a silence). Shorter: after a
+                                     // longer silence it is more likely someone else, who would pass for 0.8 s
+                                     // instead of 0.4 s at the start of every reply. The user's own quick trials
+                                     // that were muted wrongly (a user's log) came 1.3-2.3 s after a clear check.
     };
 
     enum class Action { None, Check };
@@ -141,7 +145,8 @@ private:
     // Counts clear checks towards trust (see Settings::trustSeconds).
     void noteScore(float score) noexcept;
     [[nodiscard]] bool trusted() const noexcept {
-        return trustedAt_ >= 0 && time_ - trustedAt_ <= static_cast<long long>(s_.trustSeconds * kRate);
+        const double seconds = state_ == State::Trial ? s_.trialTrustSeconds : s_.trustSeconds;
+        return trustedAt_ >= 0 && time_ - trustedAt_ <= static_cast<long long>(seconds * kRate);
     }
     // A loud block that belongs to a run of at least minSpeechSeconds: speech.
     void commitSpeech(long long time, const float* samples, float energyDb) noexcept;

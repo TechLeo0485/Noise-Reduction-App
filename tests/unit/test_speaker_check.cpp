@@ -582,10 +582,10 @@ TEST(SpeakerCheck, OneVeryLowScoreDoesNotCutARecognisedUser) {
     EXPECT_TRUE(check.decide(0.03f));
     EXPECT_EQ(check.gate(), VoiceCheck::Gate::Muted);
 
-    // Recognised too long ago (a 6 s silence): one very low quick check mutes, as before.
+    // After a longer silence (2.5 s) it may well be someone else: one very low quick check mutes, as before.
     check.reset();
     recognise();
-    for (int i = 0; i < 60; ++i) {
+    for (int i = 0; i < 25; ++i) {
         check.feed(silence.data(), silence.size());
     }
     ASSERT_TRUE(nextCheck());

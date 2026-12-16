@@ -143,7 +143,14 @@ call, weighted overlap-add with the squared Hann window and the -0.5 output gain
   other voice passed 6.3 s -> 2.4 s in five turns, user speech cut 0.22 s -> 0.19 s.
   A recognised user (two checks in a row above 0.22, the last at most 5 s ago) is not muted by one score below 0.08:
   head turns gave single scores of ~0.03 between ~0.5s. While open a second low check in a row (0.3 s later) mutes; a
-  quick 0.4 s judgement is repeated on 0.8 s. Someone who takes over right after the user passes 0.3-0.4 s longer.
+  quick 0.4 s judgement is repeated on 0.8 s, but only within 2.5 s of the last clear check (after a longer silence it
+  is more likely someone else). Someone who takes over right after the user passes 0.3-0.4 s longer. Four conversations
+  (54 s of other voices), other voice audible: 1.2.0 9.8 s, with 5 s for the quick judgement too 11.7 s, with 2.5 s
+  10.4 s; the user's speech was kept the same with both.
+  Tried for 1.2.1 and left out (same runs). One voice print blended with 40 % turned-away voice: no change (10.4 s).
+  Several voice prints, best one counts (offline, 40 speakers): at an equal rate of other voices passing, the user was
+  missed as often. A recorded "turn your head" part as the network's 3 s sample: echo room 17.7 % -> 13.9 % of turned
+  speech cut, but strong turn 5.0 % -> 6.9 % and the other voice audible 10.4 s -> 12.0 s.
   The checker thread runs at below-normal priority on the E-cores. Measured with the user's recording
   and TTS voices: the other voice went from 0 dB (fully passed) to about -10 dB overall (muted after
   ~1.5 s, short leaks at phrase starts); the user's replies after pauses of 0.35-1.5 s keep their start
