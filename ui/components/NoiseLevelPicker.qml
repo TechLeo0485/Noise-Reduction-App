@@ -37,11 +37,12 @@ ColumnLayout {
                     readonly property bool selected: root.current === index
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.preferredWidth: 1
-                    radius: 8
+                    Layout.preferredWidth: root.compact ? levelText.implicitWidth + 16 : 1 // little room: longer names get more
+                    radius: Theme.radiusSmall - 2 // inside the frame
                     color: selected ? Theme.accent : (mouse.containsMouse ? Theme.surfaceRaised : "transparent")
                     Behavior on color { ColorAnimation { duration: 90 } }
                     Text {
+                        id: levelText
                         anchors.centerIn: parent
                         text: modelData.title
                         color: parent.selected ? Theme.textOnAccent : Theme.textSecondary

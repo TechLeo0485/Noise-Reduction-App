@@ -44,7 +44,7 @@ ScreenPage {
             }
             VsSwitch {
                 label: "Mute"
-                description: "Sends silence to your calls"
+                description: "Sends silence to your calls."
                 checked: page.p.masterMute === true
                 onToggled: (value) => backend.setParam("masterMute", value)
             }

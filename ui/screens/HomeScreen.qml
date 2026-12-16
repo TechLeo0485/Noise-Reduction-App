@@ -120,7 +120,7 @@ ScreenPage {
 
     // ---- Setup checklist (only while something is missing) ------------------------------------
     Card {
-        contentSpacing: page.dense ? 10 : 16
+        contentSpacing: page.dense ? 12 : 16
         visible: !page.allOk && backend.engineEnabled
         title: "Setup checklist"
         subtitle: "Each step fixes itself with one click"
@@ -179,10 +179,10 @@ ScreenPage {
 
         Card {
 
-            contentSpacing: page.dense ? 10 : 16
+            contentSpacing: page.dense ? 12 : 16
             Layout.fillHeight: true
             title: "Live audio"
-            subtitle: backend.engineRunning ? "Talk normally - the microphone should read \"Good\"" : "Shown while audio runs"
+            subtitle: backend.engineRunning ? "Talk normally and aim for \"Good\"" : "Shown while audio runs"
             icon: ""
             actions: LinkText { text: "Input"; onClicked: page.openPage("voice/input") }
 
@@ -201,10 +201,10 @@ ScreenPage {
 
         Card {
 
-            contentSpacing: page.dense ? 10 : 16
+            contentSpacing: page.dense ? 12 : 16
             Layout.fillHeight: true
             title: "Processing"
-            subtitle: "Switch off what you do not need to save CPU"
+            subtitle: "Turn off what you do not need"
             icon: ""
 
             QuickStageRow {
@@ -217,7 +217,7 @@ ScreenPage {
             NoiseLevelPicker {
                 visible: backend.params.noiseRemovalEnabled === true
                 compact: true
-                Layout.leftMargin: 40
+                Layout.leftMargin: page.availableWidth > 1000 ? 40 : 0 // narrow cards: all the room for the labels
             }
             QuickStageRow {
                 icon: ""
@@ -270,39 +270,47 @@ ScreenPage {
 
         Card {
 
-            contentSpacing: page.dense ? 10 : 16
+            contentSpacing: page.dense ? 12 : 16
             Layout.fillHeight: true
             title: "Voice profile"
-            subtitle: "How you sound: the situation and your voice"
+            subtitle: "Your situation and how you sound"
             icon: ""
 
-            Text { text: "Situation"; color: Theme.textSecondary; font.pixelSize: Theme.fontSmall }
-            VsComboBox {
+            ColumnLayout {
                 Layout.fillWidth: true
-                implicitHeight: Theme.controlHeight
-                model: {
-                    const out = []
-                    for (const p of backend.presets)
-                        out.push({ id: p.name, name: p.name + (p.builtIn ? "" : "  (yours)") })
-                    return out
+                spacing: 6
+                Text { text: "Situation"; color: Theme.textSecondary; font.pixelSize: Theme.fontSmall }
+                VsComboBox {
+                    Layout.fillWidth: true
+                    implicitHeight: Theme.controlHeight
+                    model: {
+                        const out = []
+                        for (const p of backend.presets)
+                            out.push({ id: p.name, name: p.name + (p.builtIn ? "" : "  (yours)") })
+                        return out
+                    }
+                    currentId: backend.activePreset
+                    displayText: backend.activePreset + (backend.presetModified ? " (adjusted)" : "")
+                    onPicked: (id) => backend.applyPreset(id)
                 }
-                currentId: backend.activePreset
-                displayText: backend.activePreset + (backend.presetModified ? " (adjusted)" : "")
-                onPicked: (id) => backend.applyPreset(id)
             }
-            Text { text: "Voice"; color: Theme.textSecondary; font.pixelSize: Theme.fontSmall }
-            VsComboBox {
+            ColumnLayout {
                 Layout.fillWidth: true
-                implicitHeight: Theme.controlHeight
-                model: {
-                    const out = []
-                    for (const v of backend.voiceLooks)
-                        out.push({ id: v.key, name: v.label + (v.custom ? "  (yours)" : "") })
-                    return out
+                spacing: 6
+                Text { text: "Voice"; color: Theme.textSecondary; font.pixelSize: Theme.fontSmall }
+                VsComboBox {
+                    Layout.fillWidth: true
+                    implicitHeight: Theme.controlHeight
+                    model: {
+                        const out = []
+                        for (const v of backend.voiceLooks)
+                            out.push({ id: v.key, name: v.label + (v.custom ? "  (yours)" : "") })
+                        return out
+                    }
+                    currentId: backend.voiceLook
+                    placeholder: "Custom voice"
+                    onPicked: (id) => backend.applyVoiceLook(id)
                 }
-                currentId: backend.voiceLook
-                placeholder: "Custom voice"
-                onPicked: (id) => backend.applyVoiceLook(id)
             }
             Rectangle {
                 Layout.fillWidth: true
@@ -339,14 +347,14 @@ ScreenPage {
 
         HearYourselfCard {
 
-            contentSpacing: page.dense ? 10 : 16
+            contentSpacing: page.dense ? 12 : 16
             Layout.fillHeight: true
             onOpenPage: (key) => page.openPage(key)
         }
 
         Card {
 
-            contentSpacing: page.dense ? 10 : 16
+            contentSpacing: page.dense ? 12 : 16
             Layout.fillHeight: true
             title: "Devices"
             subtitle: page.allOk ? "Everything is connected" : "Something needs attention"
@@ -377,7 +385,7 @@ ScreenPage {
 
         Card {
 
-            contentSpacing: page.dense ? 10 : 16
+            contentSpacing: page.dense ? 12 : 16
             Layout.fillHeight: true
             title: "Performance"
             subtitle: "VoiceStudio only, measured live"

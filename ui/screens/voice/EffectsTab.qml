@@ -50,7 +50,7 @@ ScreenPage {
     StageHeader {
         title: "Voice effects"
         purpose: "Change how you sound: voice character, tone and evening out loud and quiet speech."
-        icon: ""
+        icon: ""
         stageKey: "effects"
         switchKey: "effectsEnabled"
         resetStage: "effects"

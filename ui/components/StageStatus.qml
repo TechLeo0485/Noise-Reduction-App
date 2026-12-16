@@ -26,6 +26,7 @@ Rectangle {
         anchors.centerIn: parent
         spacing: 5
         Text {
+            id: statusIcon
             text: Theme.stageIcon(root.state_)
             font.family: Theme.iconFont
             font.pixelSize: root.compact ? 11 : 10
@@ -36,6 +37,8 @@ Rectangle {
                 from: 0
                 to: 360
                 duration: 1600
+                // The spin stops at whatever angle it has reached: the next icon (the check) must be upright.
+                onStopped: statusIcon.rotation = 0
             }
         }
         Text {

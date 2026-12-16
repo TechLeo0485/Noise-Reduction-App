@@ -13,6 +13,7 @@ ScreenPage {
     Card {
         Text {
             Layout.fillWidth: true
+            Layout.maximumWidth: 820 // readable line length in wide windows
             textFormat: Text.MarkdownText
             text: backend.userGuide()
             color: Theme.text

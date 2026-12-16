@@ -11,8 +11,8 @@ Card {
     readonly property bool on: backend.params.isolationEnabled === true
     property bool showSwitch: true    // the Voice > Isolation tab has the switch in its stage header
 
-    title: "Only send my voice"
-    subtitle: "Removes other people's voices, even when they talk at the same time as you"
+    title: "How it is running"
+    subtitle: root.on ? "Live, measured on this computer" : "Off - no model runs"
     icon: "\uE716"
 
     VsSwitch {
@@ -40,7 +40,7 @@ Card {
             color: Theme.warning
             font.pixelSize: 12
             text: root.iso.enrolled !== true && root.iso.state !== "loading"
-                  ? "Your microphone is silenced: record your voice below to start isolation."
+                  ? "Your microphone is silenced: record your voice (My voice) to start isolation."
                   : root.iso.state === "loading" || root.iso.busy === true
                     ? "Your microphone is silenced while the isolation model gets ready..."
                     : root.iso.state === "error"
@@ -49,10 +49,26 @@ Card {
         }
     }
 
+    StatRow {
+        label: "Mode"
+        value: root.iso.lightFallback === true ? "Voice check only (computer too slow)"
+               : root.iso.light === true ? "Voice check only"
+               : root.iso.model === "voicefilter" ? "Lightweight filter"
+               : "Full isolation"
+    }
+    StatRow {
+        label: "Added delay"
+        value: root.on && backend.stats.isolationLatencyMs > 0 ? Theme.fmt(backend.stats.isolationLatencyMs, 0, "ms") : "-"
+    }
+    StatRow {
+        label: "Other voices muted"
+        value: root.on && backend.stats.isolationVoiceCheckMutes !== undefined
+               ? backend.stats.isolationVoiceCheckMutes + (backend.stats.isolationVoiceCheckMutes === 1 ? " time" : " times") : "-"
+    }
+
     Expander {
         title: "Technical details"
-        hint: root.on ? "Your voice reaches others about " + Theme.fmt(backend.stats.isolationLatencyMs > 0
-              ? backend.stats.isolationLatencyMs : 80, 0, "ms") + " later" : ""
+        hint: "For troubleshooting"
         StatRow { label: "Engine"; value: root.iso.backend !== undefined && root.iso.backend !== "" ? root.iso.backend : "-" }
         StatRow {
             label: "Mode"
@@ -83,11 +99,6 @@ Card {
             value: root.iso.voiceCheck === true
                    ? (root.on && backend.stats.isolationVoiceGateOpen === false ? "muting another voice" : "active")
                    : "off"
-            monospace: true
-        }
-        StatRow {
-            label: "Other voices muted"
-            value: backend.stats.isolationVoiceCheckMutes !== undefined ? String(backend.stats.isolationVoiceCheckMutes) : "n/a"
             monospace: true
         }
         StatRow { label: "Inference per chunk (P50)"; value: Theme.fmt(backend.stats.isolationInferenceP50Ms, 2, "ms"); monospace: true }

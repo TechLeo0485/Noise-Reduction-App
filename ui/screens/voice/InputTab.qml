@@ -63,7 +63,7 @@ ScreenPage {
                                                           : "Bypassed - no CPU used"
                 icon: ""
                 actions: StageStatus { compact: true; stage: ({ state: page.features.highPass === true ? "active" : "bypassed" }) }
-                ParamSwitch { paramKey: "highPassEnabled"; description: "Removes rumble, desk bumps and low hum below the cutoff" }
+                ParamSwitch { paramKey: "highPassEnabled"; description: "Removes rumble, desk bumps and low hum below the cutoff." }
                 ParamSlider { paramKey: "highPassHz"; enabled: page.p.highPassEnabled === true }
             }
 

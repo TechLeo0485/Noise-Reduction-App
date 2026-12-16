@@ -33,7 +33,7 @@ Rectangle {
     Rectangle { // selected marker
         visible: root.active
         width: 3
-        height: 16
+        height: parent.height - 12
         radius: 2
         color: Theme.accent
         anchors.left: parent.left

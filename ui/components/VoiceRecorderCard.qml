@@ -148,7 +148,7 @@ Card {
                 visible: root.enrolled
                 text: "Delete"
                 color: Theme.danger
-                onClicked: backend.deleteVoiceEnrollment()
+                onClicked: confirmDelete.open()
             }
         }
     }
@@ -301,5 +301,15 @@ Card {
         font.pixelSize: 12
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+    }
+
+    ConfirmDialog {
+        id: confirmDelete
+        title: "Delete your recorded voice?"
+        text: "The whole recording is deleted from this computer. Voice isolation cannot run until you record your voice "
+              + "again. This cannot be undone."
+        confirmText: "Delete"
+        danger: true
+        onAccepted: backend.deleteVoiceEnrollment()
     }
 }

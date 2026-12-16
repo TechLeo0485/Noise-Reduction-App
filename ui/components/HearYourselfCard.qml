@@ -14,9 +14,9 @@ Card {
     subtitle: "Use headphones, not speakers"
     icon: ""
 
-    RowLayout {
+    ColumnLayout {
         Layout.fillWidth: true
-        spacing: 12
+        spacing: 8
         VsButton {
             primary: !root.checkBusy
             iconText: root.checkBusy ? "" : ""

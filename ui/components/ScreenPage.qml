@@ -13,9 +13,10 @@ ScrollView {
     leftPadding: Theme.pageMargin
     rightPadding: Theme.pageMargin
     topPadding: 12
-    bottomPadding: 20
+    bottomPadding: 0
     clip: true
     contentWidth: availableWidth
+    contentHeight: column.implicitHeight + 20 // the gap scrolls with the page, so cards run to the window edge
 
     ScrollBar.vertical: ScrollBar {
         id: vbar

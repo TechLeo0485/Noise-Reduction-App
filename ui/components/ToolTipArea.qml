@@ -4,12 +4,14 @@ import VoiceStudio
 
 // A short explanation shown when the pointer rests over the parent area. Passive (HoverHandler): it never takes
 // clicks away from the control underneath. Put it inside the control with anchors.fill: parent.
+// The handler belongs to the parent item: on this item, which lies on top of the control's MouseArea, it kept hover
+// events from that MouseArea. The control never lit up under the pointer, and stayed lit after a click.
 Item {
     id: root
 
     property string text
 
-    HoverHandler { id: hover }
+    HoverHandler { id: hover; parent: root.parent }
 
     ToolTip {
         id: tip

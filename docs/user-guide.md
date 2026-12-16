@@ -149,7 +149,7 @@ is trained with `tools\voicefilter` (see its README) and placed in `models\voice
   your CPU, VoiceStudio uses the CPU and says so.
 * **Safety first:** while isolation is on, VoiceStudio never sends your raw microphone. If isolation cannot run (for example right after starting, or without a recorded voice), your microphone is **silenced** and a yellow warning explains why.
 * If you switch to a **different microphone**, VoiceStudio reminds you to record your voice again.
-* **Add more** or **Start over** any time. **Delete** removes the recording from your computer.
+* **Add more** or **Start over** any time. **Delete** removes the recording from your computer (it asks first).
 
 ---
 
@@ -247,7 +247,7 @@ They work everywhere - in a game, in the call app, or while VoiceStudio is hidde
 
 To change one, open **Setup → Shortcuts**, click the keys and press the new combination (Esc cancels).
 Use Ctrl, Alt or Win together with a letter, number or F-key, so the keys keep working for typing in other apps.
-**Off** turns a shortcut off; **Default** brings the original keys back. If another app already uses the keys,
+**Turn off** switches a shortcut off; **Use** followed by the original keys brings them back. If another app already uses the keys,
 the card says so - choose other keys. Keys already used by another VoiceStudio shortcut are refused while you
 press them. **Restore all defaults** brings every original key back. The tray menu shows the current shortcuts next
 to its entries.

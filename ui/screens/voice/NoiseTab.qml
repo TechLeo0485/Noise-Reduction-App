@@ -42,7 +42,7 @@ ScreenPage {
 
         Card {
             Layout.fillHeight: true
-            title: "How much and how"
+            title: "Strength and method"
             subtitle: "Fans, keyboards, traffic, hum"
             icon: ""
             opacity: page.stageOn ? 1.0 : 0.6
@@ -66,10 +66,10 @@ ScreenPage {
                 }
                 ModeTile {
                     Layout.fillHeight: true
-                    title: "AI (RNNoise)"
+                    title: "AI"
                     badge: "RECOMMENDED"
                     available: backend.rnnoiseAvailable
-                    description: "Also removes noise while you speak. Adds 10 ms of delay."
+                    description: "RNNoise. Also removes noise while you speak. Adds 10 ms of delay."
                     selected: page.mode === 1
                     onClicked: backend.setParam("suppressionMode", 1)
                 }

@@ -19,7 +19,8 @@ ColumnLayout {
     property real defaultValue: from < 0 && to > 0 ? 0 : from
     signal moved(real value)
 
-    readonly property bool bipolar: from < 0 && to > 0
+    // Filled from zero to both sides. Only when zero is the middle: a -40..12 dB volume fills from the left.
+    readonly property bool bipolar: from < 0 && to > 0 && from === -to
 
     spacing: 6
     Layout.fillWidth: true
@@ -56,7 +57,7 @@ ColumnLayout {
             Text {
                 id: valueText
                 anchors.centerIn: parent
-                text: root.bipolar ? Theme.signed(slider.value, root.decimals, root.unit)
+                text: root.from < 0 && root.to > 0 ? Theme.signed(slider.value, root.decimals, root.unit)
                                    : slider.value.toFixed(root.decimals) + (root.unit !== "" ? " " + root.unit : "")
                 color: Math.abs(slider.value - root.defaultValue) < 1e-6 ? Theme.textSecondary : Theme.text
                 font.pixelSize: Theme.fontSmall

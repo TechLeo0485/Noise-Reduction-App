@@ -68,6 +68,9 @@ RowLayout {
                    : Theme.textSecondary
             font.pixelSize: Theme.fontCaption
             elide: Text.ElideRight
+            wrapMode: Text.WordWrap
+            // A problem is shown in full, e.g. "Getting ready - your microphone is silenced".
+            maximumLineCount: ["error", "unavailable", "loading", "degraded"].includes(root.stage.state) ? 2 : 1
         }
     }
 

@@ -68,6 +68,7 @@ Dialog {
             anchors.topMargin: 4
             spacing: 10
             VsButton {
+                id: cancelButton
                 text: root.cancelText
                 onClicked: root.reject()
             }
@@ -89,5 +90,6 @@ Dialog {
         }
     }
 
-    onOpened: confirmButton.forceActiveFocus()
+    // A key press right after opening must not delete or reset anything.
+    onOpened: (root.danger ? cancelButton : confirmButton).forceActiveFocus()
 }

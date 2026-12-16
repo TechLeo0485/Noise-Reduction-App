@@ -73,6 +73,8 @@ Rectangle {
                 readonly property var stage: modelData.stage !== undefined ? backend.stages[modelData.stage] : undefined
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.preferredWidth: 1 // equal tabs, whatever their titles (one was squeezed out in narrow windows)
+                Layout.minimumWidth: 0
                 spacing: 2
 
                 Text { // arrow between steps
@@ -96,10 +98,11 @@ Rectangle {
 
                     Rectangle { // selected marker
                         visible: cell.selected
+                        anchors.left: parent.left
+                        anchors.right: parent.right
                         anchors.bottom: parent.bottom
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottomMargin: 3
-                        width: Math.min(parent.width - 20, 36)
+                        anchors.leftMargin: 8 // clear of the rounded corners
+                        anchors.rightMargin: 8
                         height: 2
                         radius: 1
                         color: Theme.accent

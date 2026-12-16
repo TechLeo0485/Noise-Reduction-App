@@ -180,7 +180,8 @@ ScreenPage {
                 }
             }
 
-            RowLayout {
+            Flow {
+                Layout.fillWidth: true
                 spacing: 10
                 VsButton {
                     visible: !page.su.outputOk && page.su.canFixOutput
@@ -198,6 +199,11 @@ ScreenPage {
                     text: page.changeOutput ? "Done" : "Choose another device"
                     onClicked: page.changeOutput = !page.changeOutput
                 }
+                VsButton {
+                    text: backend.cableTest.running ? "Testing..." : "Test virtual microphone"
+                    enabled: !backend.cableTest.running && page.su.cableInstalled
+                    onClicked: backend.runVirtualCableTest()
+                }
             }
 
             VsComboBox {
@@ -208,11 +214,6 @@ ScreenPage {
                 currentId: backend.outputDeviceId
                 placeholder: "Select where your voice goes (normally a virtual microphone)"
                 onPicked: (id) => backend.selectOutputDevice(id)
-            }
-            VsButton {
-                text: backend.cableTest.running ? "Testing..." : "Test virtual microphone"
-                enabled: !backend.cableTest.running && page.su.cableInstalled
-                onClicked: backend.runVirtualCableTest()
             }
             Text {
                 visible: backend.cableTest.hasResult === true || backend.cableTest.running === true

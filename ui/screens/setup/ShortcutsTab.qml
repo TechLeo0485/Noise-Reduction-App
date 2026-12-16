@@ -51,7 +51,10 @@ ScreenPage {
 
         Repeater {
             model: hotkeys.items
-            HotkeyRow {}
+            HotkeyRow {
+                required property int index
+                divider: index > 0
+            }
         }
     }
 

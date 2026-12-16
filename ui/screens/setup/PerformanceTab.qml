@@ -55,47 +55,76 @@ ScreenPage {
     CardGrid {
         wide: page.wide
 
-        Card {
+        ColumnLayout {
+            Layout.fillWidth: true
             Layout.fillHeight: true
-            title: "Resource use now"
-            subtitle: "VoiceStudio only, measured live (GPU every 2 s)"
-            icon: ""
-            GridLayout {
-                Layout.fillWidth: true
-                columns: 2
-                columnSpacing: 8
-                rowSpacing: 8
-                uniformCellWidths: true
-                MetricTile {
-                    label: "CPU"
-                    value: page.s.processCpuPercent >= 0 ? Theme.fmt(page.s.processCpuPercent, 1, "%") : ""
-                    caption: "of all cores"
+            spacing: Theme.spacing
+
+            Card {
+                title: "Resource use now"
+                subtitle: "VoiceStudio only, measured live (GPU every 2 s)"
+                icon: ""
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: 8
+                    rowSpacing: 8
+                    uniformCellWidths: true
+                    MetricTile {
+                        label: "CPU"
+                        value: page.s.processCpuPercent >= 0 ? Theme.fmt(page.s.processCpuPercent, 1, "%") : ""
+                        caption: "of all cores"
+                    }
+                    MetricTile {
+                        label: "GPU"
+                        value: page.s.processGpuPercent >= 0 ? Theme.fmt(page.s.processGpuPercent, 1, "%") : ""
+                        caption: "busiest engine"
+                        missingText: page.s.gpuCountersAvailable === true ? "Measuring..." : "Not reported by Windows"
+                    }
+                    MetricTile {
+                        label: "Memory"
+                        value: page.s.workingSetMb > 0 ? Theme.fmt(page.s.workingSetMb, 0, "MB") : ""
+                        caption: "working set"
+                    }
+                    MetricTile {
+                        label: "Real-time budget"
+                        value: page.s.cpuLoadOfFrameBudget >= 0 && page.s.running === true
+                               ? Theme.fmt(page.s.cpuLoadOfFrameBudget, 1, "%") : ""
+                        caption: "of each 10 ms frame"
+                        tone: page.s.cpuLoadOfFrameBudget > 70 ? Theme.warning : Theme.text
+                        missingText: "While audio runs"
+                    }
                 }
-                MetricTile {
-                    label: "GPU"
-                    value: page.s.processGpuPercent >= 0 ? Theme.fmt(page.s.processGpuPercent, 1, "%") : ""
-                    caption: "busiest engine"
-                    missingText: page.s.gpuCountersAvailable === true ? "Measuring..." : "Not reported by Windows"
-                }
-                MetricTile {
-                    label: "Memory"
-                    value: page.s.workingSetMb > 0 ? Theme.fmt(page.s.workingSetMb, 0, "MB") : ""
-                    caption: "working set"
-                }
-                MetricTile {
-                    label: "Real-time budget"
-                    value: page.s.cpuLoadOfFrameBudget >= 0 && page.s.running === true
-                           ? Theme.fmt(page.s.cpuLoadOfFrameBudget, 1, "%") : ""
-                    caption: "of each 10 ms frame"
-                    tone: page.s.cpuLoadOfFrameBudget > 70 ? Theme.warning : Theme.text
-                    missingText: "While audio runs"
+                StatRow {
+                    label: "Dropouts in the last minute"
+                    value: String(page.s.dropoutsLastMinute !== undefined ? page.s.dropoutsLastMinute : 0)
+                    valueColor: page.s.dropoutsLastMinute > 0 ? Theme.warning : Theme.text
+                    monospace: true
                 }
             }
-            StatRow {
-                label: "Dropouts in the last minute"
-                value: String(page.s.dropoutsLastMinute !== undefined ? page.s.dropoutsLastMinute : 0)
-                valueColor: page.s.dropoutsLastMinute > 0 ? Theme.warning : Theme.text
-                monospace: true
+
+            Card {
+                Layout.fillHeight: true
+                title: "This computer"
+                icon: ""
+                iconColor: Theme.textSecondary
+                StatRow { label: "CPU"; value: page.cpu.brand !== "" ? page.cpu.brand : page.cpu.vendor }
+                StatRow { label: "Cores / threads"; value: page.cpu.physicalCores + " / " + page.cpu.logicalProcessors }
+                StatRow { label: "Memory (available / total)"; value: page.cpu.availableMemoryGb + " / " + page.cpu.totalMemoryGb + " GB" }
+                Repeater {
+                    model: backend.hardware.gpus
+                    StatRow {
+                        required property var modelData
+                        label: modelData.kind === "npu" ? "NPU" : modelData.kind === "integrated" ? "Integrated graphics" : "Graphics card"
+                        value: modelData.name + (modelData.dedicatedMemoryMb >= 256
+                                                 ? " (" + Math.round(modelData.dedicatedMemoryMb / 1024) + " GB)" : "")
+                    }
+                }
+                StatRow {
+                    visible: backend.hardware.ignoredAdapters !== undefined && backend.hardware.ignoredAdapters.length > 0
+                    label: "Not used"
+                    value: backend.hardware.ignoredAdapters !== undefined ? backend.hardware.ignoredAdapters.join("; ") : ""
+                }
             }
         }
 
@@ -139,7 +168,8 @@ ScreenPage {
         }
         GridLayout {
             Layout.fillWidth: true
-            columns: page.wide ? 2 : 1
+            // No half-empty row for three processors (the usual automatic, CPU and one graphics card).
+            columns: !page.wide ? 1 : backend.hardware.backends.length % 3 === 0 ? 3 : 2
             columnSpacing: 12
             rowSpacing: 12
             Repeater {
@@ -182,12 +212,16 @@ ScreenPage {
         subtitle: "Changes restart the streams (about 100 ms of silence) and switch the profile to Custom"
         icon: ""
         iconColor: Theme.textSecondary
-        Text { text: "Device buffer mode"; color: Theme.textSecondary; font.pixelSize: Theme.fontSmall }
-        VsComboBox {
+        ColumnLayout {
             Layout.fillWidth: true
-            model: page.bufferModes
-            currentId: String(backend.bufferMode)
-            onPicked: (id) => backend.bufferMode = parseInt(id)
+            spacing: 6
+            Text { text: "Device buffer mode"; color: Theme.text; font.pixelSize: Theme.fontBody }
+            VsComboBox {
+                Layout.fillWidth: true
+                model: page.bufferModes
+                currentId: String(backend.bufferMode)
+                onPicked: (id) => backend.bufferMode = parseInt(id)
+            }
         }
         VsSlider {
             label: "Jitter buffer target"
@@ -205,29 +239,6 @@ ScreenPage {
             monospace: true
         }
         VsButton { text: "Restart audio engine"; onClicked: backend.restartEngine() }
-    }
-
-    Card {
-        title: "This computer"
-        icon: ""
-        iconColor: Theme.textSecondary
-        StatRow { label: "CPU"; value: page.cpu.brand !== "" ? page.cpu.brand : page.cpu.vendor }
-        StatRow { label: "Cores / threads"; value: page.cpu.physicalCores + " / " + page.cpu.logicalProcessors }
-        StatRow { label: "Memory (available / total)"; value: page.cpu.availableMemoryGb + " / " + page.cpu.totalMemoryGb + " GB" }
-        Repeater {
-            model: backend.hardware.gpus
-            StatRow {
-                required property var modelData
-                label: modelData.kind === "npu" ? "NPU" : modelData.kind === "integrated" ? "Integrated graphics" : "Graphics card"
-                value: modelData.name + (modelData.dedicatedMemoryMb >= 256
-                                         ? " (" + Math.round(modelData.dedicatedMemoryMb / 1024) + " GB)" : "")
-            }
-        }
-        StatRow {
-            visible: backend.hardware.ignoredAdapters !== undefined && backend.hardware.ignoredAdapters.length > 0
-            label: "Not used"
-            value: backend.hardware.ignoredAdapters !== undefined ? backend.hardware.ignoredAdapters.join("; ") : ""
-        }
     }
 
     ProfileSwitcher { id: profiles }

@@ -24,19 +24,19 @@ ScreenPage {
             }
             VsSwitch {
                 label: "Start with Windows"
-                description: "Starts in the notification area when you sign in, so your voice is ready in every call"
+                description: "Starts in the notification area when you sign in."
                 checked: backend.startWithWindows
                 onToggled: (value) => backend.startWithWindows = value
             }
             VsSwitch {
                 label: "Reconnect automatically"
-                description: "Restart audio by itself after unplugging a device, Bluetooth drop-outs or sleep"
+                description: "Restarts audio after unplugging a device, Bluetooth drop-outs or sleep."
                 checked: backend.autoRecover
                 onToggled: (value) => backend.autoRecover = value
             }
             VsSwitch {
                 label: "Compact sidebar"
-                description: "Show only icons in the sidebar. It also folds by itself when the window is narrow."
+                description: "Shows only icons. Narrow windows always do this."
                 checked: backend.sidebarCollapsed
                 onToggled: (value) => backend.sidebarCollapsed = value
             }
