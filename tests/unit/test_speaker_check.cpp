@@ -535,6 +535,64 @@ TEST(SpeakerCheck, OneBorderlineScoreDoesNotCutTheUser) {
     EXPECT_EQ(other.gate(), VoiceCheck::Gate::Muted);
 }
 
+TEST(SpeakerCheck, OneVeryLowScoreDoesNotCutARecognisedUser) {
+    const std::vector<float> speech = speechBlock();
+    const std::vector<float> silence(speech.size(), 0.0f);
+    VoiceCheck check;
+    const auto nextCheck = [&]() {
+        for (int i = 0; i < 20; ++i) {
+            if (check.feed(speech.data(), speech.size()) == VoiceCheck::Action::Check) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto recognise = [&]() {
+        for (int i = 0; i < 2; ++i) {
+            ASSERT_TRUE(nextCheck());
+            EXPECT_FALSE(check.decide(0.5f));
+        }
+    };
+    // The user turns their head: one score like another voice's between clear ones. Nothing is muted.
+    recognise();
+    ASSERT_TRUE(nextCheck());
+    EXPECT_FALSE(check.decide(0.03f));
+    EXPECT_EQ(check.gate(), VoiceCheck::Gate::Open);
+    recognise();
+    // Someone else takes over: the second low check in a row mutes.
+    ASSERT_TRUE(nextCheck());
+    EXPECT_FALSE(check.decide(0.0f));
+    ASSERT_TRUE(nextCheck());
+    EXPECT_TRUE(check.decide(0.0f));
+    EXPECT_EQ(check.gate(), VoiceCheck::Gate::Muted);
+
+    // The same on the quick check after a short silence: judged again on 0.8 s instead of muted on 0.4 s.
+    check.reset();
+    recognise();
+    for (int i = 0; i < 10; ++i) {
+        check.feed(silence.data(), silence.size());
+    }
+    ASSERT_EQ(check.gate(), VoiceCheck::Gate::OpenOnSpeech);
+    ASSERT_TRUE(nextCheck());
+    EXPECT_EQ(check.speech().size(), 16000u * 2 / 5);
+    EXPECT_FALSE(check.decide(0.03f));
+    EXPECT_TRUE(check.open());
+    ASSERT_TRUE(nextCheck());
+    EXPECT_EQ(check.speech().size(), 16000u * 4 / 5);
+    EXPECT_TRUE(check.decide(0.03f));
+    EXPECT_EQ(check.gate(), VoiceCheck::Gate::Muted);
+
+    // Recognised too long ago (a 6 s silence): one very low quick check mutes, as before.
+    check.reset();
+    recognise();
+    for (int i = 0; i < 60; ++i) {
+        check.feed(silence.data(), silence.size());
+    }
+    ASSERT_TRUE(nextCheck());
+    EXPECT_TRUE(check.decide(0.03f));
+    EXPECT_EQ(check.gate(), VoiceCheck::Gate::Muted);
+}
+
 TEST(SpeakerCheck, BorderlineQuickTrialIsJudgedOnMoreSpeech) {
     VoiceCheck check;
     const std::vector<float> speech = speechBlock();

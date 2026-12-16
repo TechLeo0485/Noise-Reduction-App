@@ -215,6 +215,43 @@ TEST(VoxLockEnrollment, FitSamplePicksTheSpeech) {
     EXPECT_FALSE(fitSample(tooShort, sample, error));
 }
 
+TEST(VoxLockEnrollment, TurnedAwaySampleIsDullerAtTheSameLevel) {
+    // Two tones of equal level, 300 Hz and 4 kHz, then silence.
+    std::vector<float> x(kEnrollSamples, 0.0f);
+    const std::size_t voiced = 32000;
+    for (std::size_t i = 0; i < voiced; ++i) {
+        const double t = static_cast<double>(i) / kSampleRate;
+        x[i] = static_cast<float>(0.1 * std::sin(test::kTwoPi * 300.0 * t) + 0.1 * std::sin(test::kTwoPi * 4000.0 * t));
+    }
+    const std::vector<float> y = turnedAwaySample(x);
+    ASSERT_EQ(y.size(), x.size());
+    EXPECT_EQ(y, turnedAwaySample(x)); // the same voice always gives the same sample
+    const auto energy = [](const std::vector<float>& v, std::size_t from, std::size_t to) {
+        double e = 0.0;
+        for (std::size_t i = from; i < to; ++i) {
+            e += static_cast<double>(v[i]) * v[i];
+        }
+        return e;
+    };
+    EXPECT_NEAR(energy(y, 0, y.size()) / energy(x, 0, x.size()), 1.0, 0.01);
+    const auto tone = [&](double hz) {
+        double re = 0.0;
+        double im = 0.0;
+        for (std::size_t i = 8000; i < voiced; ++i) {
+            const double a = test::kTwoPi * hz * static_cast<double>(i) / kSampleRate;
+            re += y[i] * std::cos(a);
+            im += y[i] * std::sin(a);
+        }
+        return std::sqrt(re * re + im * im);
+    };
+    EXPECT_LT(20.0 * std::log10(tone(4000.0) / tone(300.0)), -5.0); // treble down
+    EXPECT_GT(energy(y, voiced, voiced + 1600), 0.0);                // and some echo after the voice stops
+    // Silence stays silence.
+    for (float v : turnedAwaySample(std::vector<float>(1600, 0.0f))) {
+        ASSERT_EQ(v, 0.0f);
+    }
+}
+
 TEST(VoxLockEnrollment, LongRecordingGivesTypicalSpeechNotTheShout) {
     // 60 s of speech-like bursts at a normal level, one clipped shout at 40 s and a whisper at 10 s.
     constexpr std::size_t kRate = 16000;

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <random>
 #include <thread>
 
 namespace vs::voxlock {
@@ -159,6 +160,61 @@ bool fitSample(const std::vector<float>& audio16k, std::vector<float>& out, std:
     out = representativeSample(audio16k, 3.0);
     out.resize(kEnrollSamples, 0.0f);
     return true;
+}
+
+std::vector<float> turnedAwaySample(const std::vector<float>& sample16k) {
+    constexpr double kPi = 3.14159265358979323846;
+    constexpr double kShelfHz = 1500.0;      // highs: above this ...
+    constexpr float kHighGain = 0.178f;      // ... 15 dB down in all (6 dB overall and 9 dB more)
+    constexpr float kLowGain = 0.501f;       // lows: 6 dB down, so the echo weighs more
+    constexpr double kEchoGain = 0.398;      // echo energy 8 dB below the voice facing the microphone
+    constexpr double kEchoSeconds = 0.45;    // decay by 60 dB
+    constexpr double kEchoDelaySeconds = 0.004;
+    constexpr double kEchoLowpassHz = 4000.0;
+    const auto lowpassCoeff = [](double hz) { return static_cast<float>(1.0 - std::exp(-2.0 * kPi * hz / kSampleRate)); };
+
+    // Echo: exponentially decaying noise. A fixed generator, so a voice always gives the same sample.
+    std::vector<float> echo(static_cast<std::size_t>(kEchoSeconds * kSampleRate), 0.0f);
+    std::minstd_rand rng(7);
+    double echoEnergy = 0.0;
+    for (std::size_t i = static_cast<std::size_t>(kEchoDelaySeconds * kSampleRate); i < echo.size(); ++i) {
+        const double noise = 2.0 * static_cast<double>(rng()) / static_cast<double>(std::minstd_rand::max()) - 1.0;
+        const double v = noise * std::exp(-6.9 * static_cast<double>(i) / static_cast<double>(echo.size()));
+        echo[i] = static_cast<float>(v);
+        echoEnergy += v * v;
+    }
+    const auto echoScale = static_cast<float>(kEchoGain / std::sqrt(echoEnergy));
+    const float echoCoeff = lowpassCoeff(kEchoLowpassHz);
+    float echoLow = 0.0f;
+    for (float& v : echo) {
+        echoLow += echoCoeff * (v * echoScale - echoLow);
+        v = echoLow;
+    }
+
+    std::vector<float> out(sample16k.size(), 0.0f);
+    const float shelfCoeff = lowpassCoeff(kShelfHz);
+    float low = 0.0f;
+    double energyIn = 0.0;
+    double energyOut = 0.0;
+    for (std::size_t i = 0; i < sample16k.size(); ++i) {
+        const float x = sample16k[i];
+        low += shelfCoeff * (x - low);
+        float y = kLowGain * low + kHighGain * (x - low);
+        const std::size_t taps = std::min(echo.size(), i + 1);
+        for (std::size_t t = 0; t < taps; ++t) {
+            y += echo[t] * sample16k[i - t];
+        }
+        out[i] = y;
+        energyIn += static_cast<double>(x) * x;
+        energyOut += static_cast<double>(y) * y;
+    }
+    if (energyOut > 0.0) {
+        const auto gain = static_cast<float>(std::sqrt(energyIn / energyOut));
+        for (float& v : out) {
+            v *= gain;
+        }
+    }
+    return out;
 }
 
 bool validateVoiceSample(const std::vector<float>& audio16k, std::string& error) {

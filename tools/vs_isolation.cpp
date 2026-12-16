@@ -27,6 +27,8 @@
 //       Voice check: similarity of each 1.5 s piece of `other.wav` to the voice in `me.wav` (CAM++).
 //   --hold 0|1        keep the model's state through pauses (see voxlock::Stream::setHoldStateInPauses());
 //                     default: on in the real-time run (as in the app), off offline (as in the reference)
+//   --turned 0|1      give the model the voice sample as it sounds turned away from the microphone (see
+//                     voxlock::turnedAwaySample()); default: on in the real-time run (as in the app), off offline
 //   --max-latency ms  real-time run: the delay limit the engine gives isolation (the app derives it from its 300 ms
 //                     budget; default 150 ms)
 //   --busy 0|1        real-time run: take more delay instead of gaps while the computer is too busy (default 1, as
@@ -156,6 +158,7 @@ int runSimilarity(const std::vector<float>& voice16k, const std::vector<float>& 
 
 double gMaxLatencyMs = 0.0; // --max-latency ms: the engine's delay limit for isolation (0: the isolator's default)
 bool gBusy = true; // --busy 0|1: allow more delay instead of gaps while the computer is busy (as in the app)
+int gTurned = -1; // --turned 0|1; -1: the mode's default (as gHold)
 int gHold = -1; // --hold 0|1; -1: the mode's default (real-time: on, like the app; offline: off, like the reference)
 
 int runOffline(const std::vector<float>& voice16k, const std::vector<float>& input16k, const std::string& outPath, int k,
@@ -177,7 +180,11 @@ int runOffline(const std::vector<float>& voice16k, const std::vector<float>& inp
     std::printf("%s\n", runtime->description().c_str());
     std::vector<float> sample;
     voxlock::EnrollmentTensors tensors;
-    if (!voxlock::fitSample(voice16k, sample, error) || !runtime->enroll(sample, tensors, error)) {
+    const bool fitted = voxlock::fitSample(voice16k, sample, error);
+    if (fitted && gTurned == 1) {
+        sample = voxlock::turnedAwaySample(sample);
+    }
+    if (!fitted || !runtime->enroll(sample, tensors, error)) {
         std::fprintf(stderr, "enroll: %s\n", error.c_str());
         return 1;
     }
@@ -266,6 +273,7 @@ int runRealtime(const std::vector<float>& voice16k, const std::vector<float>& in
     isolator.setProcessors(processors, processor);
     isolator.setModel(model);
     isolator.setHoldStateInPauses(gHold != 0);
+    isolator.setTurnedAwaySample(gTurned != 0);
     isolator.setBusyDelayAllowed(gBusy);
     if (gMaxLatencyMs > 0.0) {
         isolator.setMaxLatencyMs(gMaxLatencyMs);
@@ -417,6 +425,7 @@ int main(int argc, char** argv) {
         else if (a == "--similarity") similarity = true;
         else if (a == "--isolator-only") isolatorOnly = true;
         else if (a == "--hold") gHold = next() != "0";
+        else if (a == "--turned") gTurned = next() != "0";
         else if (a == "--busy") gBusy = next() != "0";
         else if (a == "--max-latency") gMaxLatencyMs = std::stod(next());
         else if (a == "--k") k = std::max(1, std::atoi(next().c_str()));

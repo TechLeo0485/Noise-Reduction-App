@@ -440,7 +440,9 @@ std::vector<float> VoiceIsolator::chooseVoiceSample(const std::vector<float>& au
                                     std::vector<std::vector<float>>& outputs) {
             voxlock::EnrollmentTensors tensors;
             std::string error;
-            if (!runtime_->enroll(sample, tensors, error)) {
+            // Tested the way it will be used (see prepareVoice()).
+            const bool turned = turnedAwaySample_.load(std::memory_order_relaxed);
+            if (!runtime_->enroll(turned ? voxlock::turnedAwaySample(sample) : sample, tensors, error)) {
                 logWarning("Voice sample test: " + error);
                 return false;
             }
@@ -969,6 +971,9 @@ bool VoiceIsolator::prepareVoice(const std::vector<float>& audio16k, std::string
     std::vector<float> sample;
     if (!voxlock::fitSample(audio16k, sample, error)) {
         return false;
+    }
+    if (turnedAwaySample_.load(std::memory_order_relaxed)) {
+        sample = voxlock::turnedAwaySample(sample);
     }
     voxlock::EnrollmentTensors tensors;
     if (!runtime_->enroll(sample, tensors, error)) {

@@ -150,6 +150,10 @@ public:
     // Keep the model following the user's voice through pauses (voxlock::Stream::setHoldStateInPauses()). On by
     // default; tools turn it off to compare. Takes effect at the next stream restart. Any thread.
     void setHoldStateInPauses(bool enabled) noexcept { holdInPauses_.store(enabled, std::memory_order_relaxed); }
+    // Give the model the voice as it sounds turned away from the microphone (voxlock::turnedAwaySample()), so it does
+    // not remove the user's words while they look away. On by default; tools turn it off to compare. Applies to the
+    // next voice loaded or enrolled; the saved sample is the original. Any thread.
+    void setTurnedAwaySample(bool enabled) noexcept { turnedAwaySample_.store(enabled, std::memory_order_relaxed); }
     // While the computer is too busy (late chunks again and again), take up to 100 ms more delay than the budget
     // instead of gaps in the voice. On by default; tools turn it off to compare. Any thread.
     void setBusyDelayAllowed(bool enabled) noexcept { busyDelayAllowed_.store(enabled, std::memory_order_relaxed); }
@@ -313,6 +317,7 @@ private:
     std::atomic<std::uint32_t> modelGeneration_{0};
     std::atomic<bool> modelReady_{false}; // a model is (or is about to be) running
     std::atomic<bool> holdInPauses_{true};
+    std::atomic<bool> turnedAwaySample_{true};
     std::atomic<bool> busyDelayAllowed_{true};
 
     // Worker thread

@@ -94,6 +94,11 @@ public:
                                      // moment (a cough, a laugh, a whisper) ...
         int closeChecks = 2;         // ... so that takes this many low checks in a row (0.3 s apart) while open,
                                      // and a quick trial is judged again on more speech instead of being muted
+        double trustSeconds = 5.0;   // this long after the user was clearly recognised (trustChecks in a row above
+        int trustChecks = 2;         // openAbove), not even a score below closeHardBelow mutes on one check: turning
+                                     // the head away from the microphone gave single scores of ~0.03 between ~0.5s,
+                                     // and each cut a word. Another voice that takes over scores low again 0.3-0.4 s
+                                     // later and is muted then.
     };
 
     enum class Action { None, Check };
@@ -133,6 +138,11 @@ private:
     static constexpr int kRate = 16000;
     // `reopenNeed`: clear checks in a row that reopen the gate.
     void mute(int reopenNeed) noexcept;
+    // Counts clear checks towards trust (see Settings::trustSeconds).
+    void noteScore(float score) noexcept;
+    [[nodiscard]] bool trusted() const noexcept {
+        return trustedAt_ >= 0 && time_ - trustedAt_ <= static_cast<long long>(s_.trustSeconds * kRate);
+    }
     // A loud block that belongs to a run of at least minSpeechSeconds: speech.
     void commitSpeech(long long time, const float* samples, float energyDb) noexcept;
     // Whoever speaks next is judged on their own speech; `resetModel` also restarts the model state.
@@ -146,6 +156,8 @@ private:
     int reopenStreak_ = 0;              // checks in a row above openAbove while muted
     int reopenNeed_ = 2;                // checks in a row needed to reopen (see mute())
     int closeStreak_ = 0;               // low (not certain) checks in a row while open
+    int clearStreak_ = 0;               // clear checks in a row while the gate is open
+    long long trustedAt_ = -1;          // time of the latest clear check that completed trustChecks (-1: none)
     long long quiet_ = 0;               // samples since the last loud block (speech or not)
     bool longTrial_ = false;            // the quick trial was ambiguous: judged again on openSeconds
     bool probation_ = false;            // open after a trial: checked on shorter windows until closeSeconds

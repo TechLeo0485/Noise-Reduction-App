@@ -20,6 +20,13 @@ namespace vs::voxlock {
 // 3 s is used as is. Returns false (and an empty vector) if shorter than 3 s.
 bool fitSample(const std::vector<float>& audio16k, std::vector<float>& out, std::string& error);
 
+// The voice sample as it would sound with the speaker's head turned away from the microphone: treble down (the
+// direct sound loses its highs off-axis) and some room echo, at the level of the original. The network removes speech
+// that does not sound like its sample, and people record the sample facing the microphone: with it, whole words were
+// removed while the speaker looked away. With this version as the sample both are kept (the network is far less
+// sensitive in that direction). Same length as the input; deterministic.
+[[nodiscard]] std::vector<float> turnedAwaySample(const std::vector<float>& sample16k);
+
 // Checks that a recording is usable as a voice sample: at least 3 s, the loudest 3 s clearly above the
 // noise floor and not clipped. `error` is a user-facing explanation.
 bool validateVoiceSample(const std::vector<float>& audio16k, std::string& error);

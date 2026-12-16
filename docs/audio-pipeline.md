@@ -86,6 +86,16 @@ call, weighted overlap-add with the squared Hann window and the -0.5 output gain
   -95 dB and -125 dB down). The model alone (offline): worst 290 ms -> 70 ms. Another voice (TTS,
   -6 dB, taking turns with the user) passed the same with and without it. `vs_isolation --hold 0`
   turns it off to compare.
+- **Turned-away voice sample.** The network removes speech that does not sound like its 3 s sample, and people record
+  it facing the microphone. Off-axis speech (less treble, more room echo) was removed outright: silence for input at
+  -23 dBFS. `turnedAwaySample()` therefore filters the sample before `enroll.onnx` (-6 dB, another -9 dB above
+  1.5 kHz, synthetic echo at -8 dB, original level restored), for existing voices too; the saved sample stays the
+  original. Measured live with the user's recording and simulated turns (2 s out of every 4.5 s), speech > 15 dB
+  down while turned: 14.0 % -> 5.0 % (holes of 100 ms or more 9 -> 3), small room with strong reflections 71.8 % ->
+  17.7 % (42 -> 9), mild turn 1.6 % -> 2.5 % (no holes before or after). Cost: facing the microphone throughout
+  0.9 % -> 1.7 %, one 170 ms hole in 77 s at a word start. Half facing / half turned samples helped much less. In the
+  two conversation tests the other voice stayed about as before; one first phrase passed more (-12 -> +1 dB).
+  `vs_isolation --turned 0` turns it off to compare.
 - **Delay limit.** The isolated voice is never further behind than the engine's limit for it (what
   the 300 ms budget leaves, see below; 50..250 ms). Backlog above it is dropped at once (with a fade),
   and the cushion never grows past it.
@@ -131,6 +141,9 @@ call, weighted overlap-add with the squared Hann window and the -0.5 output gain
   over 0.8 s of speech (one similar-sounding window of the other voice used to be enough).
   Conversation test (user's held-out speech, male TTS voice at -6 dB after 1.5-10 s of silence):
   other voice passed 6.3 s -> 2.4 s in five turns, user speech cut 0.22 s -> 0.19 s.
+  A recognised user (two checks in a row above 0.22, the last at most 5 s ago) is not muted by one score below 0.08:
+  head turns gave single scores of ~0.03 between ~0.5s. While open a second low check in a row (0.3 s later) mutes; a
+  quick 0.4 s judgement is repeated on 0.8 s. Someone who takes over right after the user passes 0.3-0.4 s longer.
   The checker thread runs at below-normal priority on the E-cores. Measured with the user's recording
   and TTS voices: the other voice went from 0 dB (fully passed) to about -10 dB overall (muted after
   ~1.5 s, short leaks at phrase starts); the user's replies after pauses of 0.35-1.5 s keep their start

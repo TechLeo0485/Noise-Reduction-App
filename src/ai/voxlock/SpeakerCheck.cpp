@@ -216,6 +216,8 @@ void VoiceCheck::reset() noexcept {
     reopenStreak_ = 0;
     reopenNeed_ = s_.reopenChecks;
     closeStreak_ = 0;
+    clearStreak_ = 0;
+    trustedAt_ = -1;
     longTrial_ = false;
     probation_ = false;
     asked_ = false;
@@ -375,6 +377,8 @@ void VoiceCheck::mute(int reopenNeed) noexcept {
     lastReset_ = time_;
     reopenStreak_ = 0;
     closeStreak_ = 0;
+    clearStreak_ = 0;
+    trustedAt_ = -1;
     reopenNeed_ = std::max(1, reopenNeed);
     longTrial_ = false;
     probation_ = false;
@@ -389,14 +393,29 @@ void VoiceCheck::arm(bool resetModel) noexcept {
     resetPending_ = resetModel;
 }
 
+void VoiceCheck::noteScore(float score) noexcept {
+    if (score > s_.openAbove) {
+        if (++clearStreak_ >= s_.trustChecks) {
+            trustedAt_ = time_;
+        }
+    } else {
+        clearStreak_ = 0;
+    }
+}
+
 bool VoiceCheck::decide(float score) {
     lastScore_ = score;
     asked_ = false;
+    if (open()) {
+        noteScore(score);
+    }
+    // One very low score is certainly someone else, unless the user was clearly recognised moments ago.
+    const bool certainlyOther = score < s_.closeHardBelow && !trusted();
     switch (state_) {
     case State::Trial:
         // Certainly someone else, or low on the full 0.8 s: the other voice again after its pause, which needs a
         // longer pause next time. Low on the quick 0.4 s only: judged again on more speech (it may be the user).
-        if (score < s_.closeHardBelow || (longTrial_ && score < s_.closeBelow)) {
+        if (certainlyOther || (longTrial_ && score < s_.closeBelow)) {
             strikes_ = std::min(strikes_ + 1, s_.maxStrikes);
             mute(s_.reopenChecks);
             return true;
@@ -417,7 +436,7 @@ bool VoiceCheck::decide(float score) {
         mute(s_.reopenChecksUnclear);
         return true;
     case State::Open:
-        if (score < s_.closeHardBelow || (score < s_.closeBelow && ++closeStreak_ >= s_.closeChecks)) {
+        if (certainlyOther || (score < s_.closeBelow && ++closeStreak_ >= s_.closeChecks)) {
             closeStreak_ = 0;
             mute(s_.reopenChecks);
             return true;
